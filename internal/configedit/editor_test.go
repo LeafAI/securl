@@ -427,6 +427,31 @@ func TestValidateBuildsOAuth2Sites(t *testing.T) {
 	}
 }
 
+func TestValidateBuildsOAuth2ManualSites(t *testing.T) {
+	good := "oauth2_manual_sites:\n  - name: outline\n    idp: {host: accounts.google.com}\n"
+	e, err := Open(write(t, good))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Validate(); err != nil {
+		t.Errorf("valid: %v", err)
+	}
+	// a site that cannot work is refused before it is saved, by the driver's own rules and not only by the file's shape
+	for name, bad := range map[string]string{
+		"a provider with a scheme": "oauth2_manual_sites:\n  - name: outline\n    idp: {host: 'https://accounts.google.com'}\n",
+		"a probe that writes":      "oauth2_manual_sites:\n  - name: outline\n    idp: {host: accounts.google.com}\n    probe: {method: DELETE}\n",
+		"a path with no slash":     "oauth2_manual_sites:\n  - name: outline\n    idp: {host: accounts.google.com}\n    start_path: auth\n",
+	} {
+		e, err = Open(write(t, bad))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.Validate(); err == nil {
+			t.Errorf("%s: must be refused before saving", name)
+		}
+	}
+}
+
 func TestTelegramBotsAreWrittenReplacedAndRemovedKeepingComments(t *testing.T) {
 	p := write(t, "# my config\ndingtalk:\n  webhook: https://oapi.dingtalk.com/robot/send?access_token=abc # robot\n")
 	e, _ := Open(p)

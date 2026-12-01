@@ -578,6 +578,16 @@ func ownField(name string) bool { return site.ReservedFieldNames[name] }
 
 // Ask implements site.Asker: it runs one human round.
 func (f *Flow) Ask(ctx context.Context, mode string, fields []site.Field) (site.Credentials, error) {
+	return f.askRound(ctx, mode, fields, site.OpenAddress{})
+}
+
+// AskAddress implements site.AddressAsker: a round that shows the person an address to open in their own browser. Only the
+// oauth_paste step takes one, and the link that carries it is encrypted or is not made (see web.LinkChecked).
+func (f *Flow) AskAddress(ctx context.Context, mode string, addr site.OpenAddress, fields []site.Field) (site.Credentials, error) {
+	return f.askRound(ctx, mode, fields, addr)
+}
+
+func (f *Flow) askRound(ctx context.Context, mode string, fields []site.Field, addr site.OpenAddress) (site.Credentials, error) {
 	f.set(Snapshot{Phase: "starting", Mode: mode, Round: f.rounds + 1})
 	if err := f.setup(ctx); err != nil {
 		return nil, err
@@ -611,6 +621,7 @@ func (f *Flow) Ask(ctx context.Context, mode string, fields []site.Field) (site.
 			Site: displaySite, Mode: mode, N: f.rounds,
 			APIBase:   strings.TrimRight(f.tn.PublicURL(), "/") + "/" + round.Token,
 			PublicKey: pub, Fingerprint: f.key.Fingerprint(), Password: round.Password(), Fields: cf,
+			Authorize: addr.URL, IDPHost: addr.Host,
 		}
 		if sealSrc := f.m.cfg.Seal; sealSrc != nil {
 			wr.FactorDigits = sealSrc.Digits()
@@ -779,7 +790,7 @@ func message(f *Flow, mode string, n int, link, fpr string, expires time.Time, n
 	if f.m != nil && f.m.cfg.AuthorizationTTL > 0 {
 		ttl = f.m.cfg.AuthorizationTTL
 	}
-	step := map[string]string{"login": "username & password", "totp": "two-factor code", "custom": "additional information", "daily_approval": "approve agent access for " + ttl.String() + ", or update or forget credentials", "credential_setup": "sign in; optionally remember credentials and authorize access for " + ttl.String(), "credential_replace": "replace saved credentials and authorize access for " + ttl.String(), "credential_totp": "enter the upstream TOTP setup secret or a one-time code to complete remembered login",
+	step := map[string]string{"login": "username & password", "totp": "two-factor code", "custom": "additional information", web.ModeOAuthPaste: "open the address in your own browser, sign in there, and paste back the address it ends on", "daily_approval": "approve agent access for " + ttl.String() + ", or update or forget credentials", "credential_setup": "sign in; optionally remember credentials and authorize access for " + ttl.String(), "credential_replace": "replace saved credentials and authorize access for " + ttl.String(), "credential_totp": "enter the upstream TOTP setup secret or a one-time code to complete remembered login",
 		web.ModeSetupExtras:   "sign in with the extra field the site asks for; optionally remember credentials and authorize access for " + ttl.String(),
 		web.ModeReplaceExtras: "replace saved credentials, with the extra field the site asks for, and authorize access for " + ttl.String()}[mode]
 	if step == "" {

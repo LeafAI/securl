@@ -31,3 +31,7 @@ img.captcha { display:block; max-width:100%; height:auto; margin:.5rem 0; border
 
 #fields input[type=checkbox] { width:auto; margin:.35rem 0; }
 #fields p { font-size:.9rem; color:var(--muted); }
+
+.oauth { margin:0 0 1.25rem; padding:.75rem; border:1px solid var(--line); border-radius:.5rem; }
+.oauth dl { margin:0 0 .75rem; }
+.oauth-url { font:.8rem/1.4 ui-monospace,SFMono-Regular,Menlo,monospace; overflow-wrap:anywhere; word-break:break-all; user-select:all; margin:0 0 .75rem; }

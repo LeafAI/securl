@@ -3,6 +3,7 @@ package seal
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -218,5 +219,66 @@ func TestTheLinkKeyIsDifferentForEveryLink(t *testing.T) {
 	}
 	if bytes.Equal(a, make([]byte, 32)) {
 		t.Fatal("the link key is all zeros")
+	}
+}
+
+// The authorization address of the oauth_paste step travels inside the encrypted body, with the host it must be at, and nowhere in
+// the clear. A link of any other step carries neither, so its body is what it always was.
+func TestAnAuthorizationAddressTravelsOnlyInsideTheEncryptedBody(t *testing.T) {
+	p := sample
+	p.Authorize = "https://accounts.example/o/oauth2/v2/auth?client_id=ID-123&state=STATE-456&response_type=code"
+	p.IDPHost = "accounts.example"
+	enc, err := SealLink([]string{"11111111"}, lc, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, needle := range []string{"accounts.example", "STATE-456", "ID-123", "oauth2"} {
+		if strings.Contains(enc, needle) {
+			t.Errorf("the encrypted link contains %q", needle)
+		}
+	}
+	got, err := OpenLink("11111111", lc, enc)
+	if err != nil || got.Authorize != p.Authorize || got.IDPHost != p.IDPHost {
+		t.Fatalf("OpenLink = %+v, %v", got, err)
+	}
+	plain, _ := SealLink([]string{"11111111"}, lc, sample)
+	back, _ := OpenLink("11111111", lc, plain)
+	if back.Authorize != "" || back.IDPHost != "" {
+		t.Errorf("a link with no address opened with one: %+v", back)
+	}
+}
+
+// An address without the host it must be at (or the host without the address) is not sealed: the page checks one against the other,
+// and a half would leave it nothing to check.
+func TestAnAuthorizationAddressAndItsHostGoTogether(t *testing.T) {
+	for name, p := range map[string]LinkParams{
+		"an address and no host": {Site: "a", API: "https://x", Password: bytes.Repeat([]byte{1}, 32), Authorize: "https://a.example/x"},
+		"a host and no address":  {Site: "a", API: "https://x", Password: bytes.Repeat([]byte{1}, 32), IDPHost: "a.example"},
+	} {
+		if _, err := SealLink([]string{"11111111"}, lc, p); err == nil {
+			t.Errorf("%s: sealed", name)
+		}
+	}
+}
+
+// The two parameters are left out of the body of a link that has none, so the links of every other step are byte for byte what they
+// were: no "a" and no "h" in the plain text of the body.
+func TestALinkWithNoAddressHasNoAddressKeysInItsBody(t *testing.T) {
+	b, err := json.Marshal(sample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{`"a"`, `"h"`} {
+		if bytes.Contains(b, []byte(key)) {
+			t.Errorf("the body of a link with no address has %s: %s", key, b)
+		}
+	}
+	p := sample
+	p.Authorize, p.IDPHost = "https://a.example/x", "a.example"
+	b, _ = json.Marshal(p)
+	for _, key := range []string{`"a":"https://a.example/x"`, `"h":"a.example"`} {
+		if !bytes.Contains(b, []byte(key)) {
+			t.Errorf("the body of a link with an address lacks %s: %s", key, b)
+		}
 	}
 }

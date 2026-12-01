@@ -278,6 +278,27 @@ Phase-1 flows (to be verified against real instances during implementation):
 | Archery | GET `/login/` for `csrftoken`, POST `/authenticate/` (+2FA if enabled). Collect `sessionid`, `csrftoken` |
 | SkyWalking | No login needed today → `noauth` driver: `session_open` probes the URL, returns an empty session with `auth: none`, never prompts. Behind an OAuth 2.0 front (AWS ALB OIDC action) with GitLab as the provider: an `oauth2_sites` entry (`oauth2flow` driver, `docs/SPEC-oauth2.md`): the person types the GitLab login, securl runs the redirect chain and keeps the site's cookies |
 
+#### 4.5.1 A sign-in finished in the person's own browser (`oauth2manual`, the `oauth_paste` step)
+
+A site that is an OAuth 2.0 client of a provider securl must not give a password to (Outline with Google, say) is signed in to without
+any password. The site starts a sign-in by setting a cookie of its own and sending the browser to the provider with a signed `state`
+that holds the hash of that cookie; its callback is answered only with that cookie. So securl starts the sign-in itself, with a cookie
+jar of its own and without following the redirect, and plays the callback with the same jar: a sign-in begun in the person's browser
+and pasted back would be refused by the site, and a test holds that. In order: (1) begin and check the authorization address (the
+configured provider's host, a code request with a client id, a state and a redirect URI that returns to the site); (2) one human round,
+`oauth_paste`: the page shows the address and takes back the address the browser ended on; (3) check the paste (the site's own
+scheme, host and port, the callback path, the state of this sign-in, a code, no `#` part, no user name) before anything is sent; (4)
+play it with the jar, follow only redirects that stay on the site, and keep the cookies the site issued from the callback on.
+
+`oauth_paste` is the one step whose page shows a link, so it is the strictest. The address is only ever inside the encrypted part of
+the link (with the host it must be at) and never in the clear, and `web.LinkChecked` refuses to make the link without the unlock
+factor (`security.link_totp`), because a plain link would put the address, which holds the state and the client id, in the message.
+The step's one field is fixed on the page: a link that names a field list is refused. The page makes the link element only after it
+has checked the address, in one function, and says no by default: https, no user name or password, no `#`, no space or backslash, the
+host the link names (and its port), and the address as a browser reads it equal to the address as it was written. The link text is
+fixed in the page, never taken from the link; the whole address and its host are shown for the person to read, and there is one link on
+the page, which opens in a new tab with `noopener noreferrer`. An address that fails the check is not shown, not even as text.
+
 ### 4.6 Sessions (`session`)
 In-memory cache keyed by `scheme://host`, TTL from driver; on a `session_open` call, run `Probe` first and
 only prompt the human if invalid (avoids DingTalk spam). `singleflight` per host so parallel agent

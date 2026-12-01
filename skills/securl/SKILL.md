@@ -356,7 +356,11 @@ The server starts **locked**. Follow this order and do not skip a step.
 6. A site that needs no login (SkyWalking) works with `request` directly; `session_open` just confirms `auth: none`. A site that
    sits behind GitLab sign-in has an `oauth2_sites` entry in the owner's config: `session_open` asks a person for their GitLab
    login (the message names the GitLab host) and `auth` is then `cookie`. If `session_open` says the site needs a login and
-   there is no such entry, tell the user to add one; do not try to log in yourself.
+   there is no such entry, tell the user to add one; do not try to log in yourself. A site that signs people in at a provider they
+   open themselves (Outline with Google) has an `oauth2_manual_sites` entry: the person gets the usual link, reads the whole address
+   the page shows, opens it in their own browser, signs in there, and pastes back the address their browser ended on. No password is
+   typed, and the session ends with the site's cookie, so when it does, ask again with `force_refresh`. Never open the address
+   yourself and never ask the user to send it to you: it is for their browser.
 
 When `request` answers `401` or `session_expired`, the session ended: call `session_open` with `force_refresh: true`.
 securl never logs in again by itself, so a person is asked each time and you cannot loop on it.

@@ -27,6 +27,7 @@ import (
 	"github.com/LeafAI/securl/internal/site/archery"
 	"github.com/LeafAI/securl/internal/site/generic"
 	"github.com/LeafAI/securl/internal/site/oauth2flow"
+	"github.com/LeafAI/securl/internal/site/oauth2manual"
 	"github.com/LeafAI/securl/internal/tunnel"
 	"github.com/LeafAI/securl/internal/vault"
 )
@@ -178,7 +179,7 @@ func New(cfg *config.Config, opt Options) (*mcp.Server, *Server, error) {
 	return m, s, nil
 }
 
-// RegisterConfigSites makes the sites defined in the configuration (sites: and oauth2_sites:) resolvable. A site of the same
+// RegisterConfigSites makes the sites defined in the configuration (sites:, oauth2_sites: and oauth2_manual_sites:) resolvable. A site of the same
 // name as a built-in driver replaces it.
 func RegisterConfigSites(cfg *config.Config) error {
 	for _, spec := range cfg.Sites {
@@ -190,6 +191,13 @@ func RegisterConfigSites(cfg *config.Config) error {
 	}
 	for _, spec := range cfg.OAuth2Sites {
 		d, err := oauth2flow.New(spec)
+		if err != nil {
+			return err
+		}
+		site.Replace(d)
+	}
+	for _, spec := range cfg.OAuth2ManualSites {
+		d, err := oauth2manual.New(spec)
 		if err != nil {
 			return err
 		}

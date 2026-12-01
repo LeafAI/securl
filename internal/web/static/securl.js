@@ -6,7 +6,7 @@
 // (parameter "t"), a code typed by the person (a long-period TOTP code from their authenticator) is stretched
 // (PBKDF2) and mixed into the AES key as well; the code itself is never sent anywhere.
 (function () {
-  const PAGE_VERSION = '3';
+  const PAGE_VERSION = '4';
   const $ = (id) => document.getElementById(id);
 
   // Refuse to run inside a frame (a hostile page could otherwise overlay or frame it).
@@ -43,6 +43,10 @@
     // checked below (parseExtras), everything else about them is fixed here.
     credential_setup_x: { base: 'credential_setup', extras: true },
     credential_replace_x: { base: 'credential_replace', extras: true },
+    // The step of a sign-in that the person finishes in their own browser. Its one field is fixed here and never read from the link, and
+    // the address it shows comes only from the encrypted part of the link and is checked before it is shown as a link (see oauthLink).
+    oauth_paste: { label: 'Sign in at the provider', fixedFields: true, oauth: true, fields: [
+      { name: 'callback_url', label: 'The address your browser ended on (paste it here)', type: 'password', ac: 'off' }] },
     // The vault step asks for the one value that opens everything login keeps. Its wording and its single field are fixed
     // here and never read from the link: a link that could choose what is shown above this input could ask for anything.
     vault: { label: 'Unlock the vault', fixedTitle: true, fields: [
@@ -128,6 +132,10 @@
       fields = baseOf(mode).fields.concat(parseExtras(p.get('fields')));
     } else if (MODES[mode]) {
       if (p.has('fields')) throw new Error('This step does not take a field list. Do not continue.');
+      // The step that shows an address to open is only ever made with an encrypted link: a plain one would have had the address in the
+      // DingTalk message. Refused here, before anything of the link is read, whatever else it carries.
+      if (MODES[mode].oauth && !(p.has('e') && p.has('c'))) throw new Error('This step needs an encrypted link, and this one is not. Do not continue.');
+      if (MODES[mode].oauth && (p.has('a') || p.has('h'))) throw new Error('The link is inconsistent (an address in the clear). Do not continue.');
       fields = MODES[mode].fields;
     } else {
       throw new Error('Unknown step "' + mode.slice(0, 32) + '".');
@@ -194,7 +202,31 @@
     let password;
     try { password = typeof x.s === 'string' ? b64urlToBytes(x.s) : x.s; } catch (e) { password = new Uint8Array(0); }
     if (!password || password.length !== PASSWORD_BYTES) throw new Error('The link is incomplete (no one-time seal password).');
-    return { site: String(x.site || '').slice(0, 200), api: apiUrl.href.replace(/\/+$/, ''), origin: apiUrl.origin, password };
+    return { site: String(x.site || '').slice(0, 200), api: apiUrl.href.replace(/\/+$/, ''), origin: apiUrl.origin, password,
+      authorize: typeof x.a === 'string' ? x.a : '', authorizeHost: typeof x.h === 'string' ? x.h : '' };
+  }
+
+  // oauthLink decides whether an address may be shown as a link, and what to show. It is the one place on this page where text that came
+  // out of a link becomes something a person can click, so it is strict and says no by default. The address must be https, have no
+  // user name or password, no part after #, no space, tab, newline or backslash, a host that is exactly the one the link says it must
+  // be at (and the same port, if that names one), and a length a person can read. What comes back is built by the browser's own URL
+  // parser from the address, and is compared with the text: an address that the parser would change (a different host after a
+  // backslash, an encoded dot) is refused, not corrected.
+  const MAX_AUTHORIZE = 2000;
+  const HOST_NAME = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:[0-9]{1,5})?$/;
+  function oauthLink(address, host) {
+    if (typeof address !== 'string' || typeof host !== 'string') return { ok: false, why: 'The link has no address to open.' };
+    if (address.length === 0 || address.length > MAX_AUTHORIZE) return { ok: false, why: 'The address in the link is empty or too long to read.' };
+    if (!HOST_NAME.test(host)) return { ok: false, why: 'The host named in the link is not a host name.' };
+    if (/[\s\\\u0000-\u001f\u007f]/.test(address)) return { ok: false, why: 'The address in the link has a space, a line break or a backslash in it.' };
+    let u;
+    try { u = new URL(address); } catch (e) { return { ok: false, why: 'The address in the link is not an address.' }; }
+    if (u.protocol !== 'https:') return { ok: false, why: 'The address in the link is not https.' };
+    if (u.username || u.password) return { ok: false, why: 'The address in the link has a user name or a password in it.' };
+    if (u.hash || address.includes('#')) return { ok: false, why: 'The address in the link has a part after # in it.' };
+    if (u.host.toLowerCase() !== host) return { ok: false, why: 'The address in the link is not at the host that the link names (' + host + ').' };
+    if (u.href !== address) return { ok: false, why: 'The address in the link is not written the way a browser reads it, so it is not shown.' };
+    return { ok: true, href: u.href, host: u.host };
   }
 
   // ---- unlocking an encrypted link ----
@@ -240,7 +272,7 @@
     } catch (e) { return null; } finally { linkKey.fill(0); }
     try {
       const j = JSON.parse(new TextDecoder().decode(plain));
-      return { site: j.site, u: j.u, s: j.s };
+      return { site: j.site, u: j.u, s: j.s, a: j.a, h: j.h };
     } catch (e) { return null; } finally { plain.fill(0); }
   }
 
@@ -258,6 +290,33 @@
     m.httpEquiv = 'Content-Security-Policy';
     m.content = "connect-src " + origin;
     document.head.appendChild(m);
+  }
+
+  // renderOAuth shows the address of the step that has one, or says why not and shows nothing to submit. The link element is made here,
+  // after the check, from the address the check returned and from text that is fixed in this file: nothing about it comes from the link
+  // but the address itself, and an address that fails the check is never shown, not even as plain text.
+  function renderOAuth(c, isOAuth) {
+    const boxEl = $('oauth');
+    boxEl.hidden = true;
+    $('oauth-url').textContent = '';
+    $('oauth-host').textContent = '';
+    $('oauth-link').textContent = '';
+    if (!isOAuth) return;
+    const r = oauthLink(c.authorize, c.authorizeHost);
+    if (!r.ok) {
+      $('main').hidden = true;
+      say(r.why + ' Do not continue: ask the AI agent for a new login.', 'bad');
+      return;
+    }
+    $('oauth-host').textContent = r.host;
+    $('oauth-url').textContent = r.href;
+    const a = document.createElement('a');
+    a.href = r.href;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.textContent = 'Open the sign-in address';
+    $('oauth-link').append(a);
+    boxEl.hidden = false;
   }
 
   function render() {
@@ -290,6 +349,8 @@
 
     const box = $('fields');
     box.textContent = '';
+    renderOAuth(ctx, shown && shown.oauth);
+    if (shown && shown.oauth && $('oauth').hidden) return; // an address that is not shown is not a step the person can take
     if (mode === 'credential_setup' || mode === 'credential_replace' || mode === 'daily_approval') {
       const note = document.createElement('p');
       note.textContent = mode === 'daily_approval'
@@ -654,7 +715,8 @@
       $('unlock').hidden = true;
       lockConnections(ctx.origin);
       render();
-      say('');
+      // render() may have refused the step (an address it will not show) and said why: that message is the answer, not to be cleared.
+      if (!$('msg').classList.contains('bad')) say('');
     } finally {
       unlocking = false;
       $('unlock-go').disabled = false;

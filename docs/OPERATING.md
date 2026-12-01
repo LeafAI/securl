@@ -215,6 +215,7 @@ Use `securl doctor -site <url>` for every site before the first login. It needs 
 | Archery 1.12.0 | `archery` | `archery.default_group` (resource group name); `roots:` if under a path. |
 | SkyWalking (no login) | `skywalking` | none. |
 | Any site behind an OAuth 2.0 front with GitLab as the identity provider (an AWS ALB `authenticate-oidc` action, oauth2-proxy), e.g. SkyWalking | `oauth2_sites:` entry | `idp.url` (the GitLab address) is required and is the only host a GitLab password is ever sent to. See below. |
+| A site whose sign-in is an OAuth 2.0 authorization-code flow at any provider (Google, GitHub, a company's single sign-on), e.g. Outline | `oauth2_manual_sites:` entry | `idp.host` (the provider's host) is required and is the only host a person is ever asked to open. Needs `security.link_totp`. See below. |
 
 ### Sites behind GitLab sign-in (`oauth2_sites`)
 
@@ -244,6 +245,52 @@ ends the agent gets `session_expired` and a person signs in again.
 
 Host names rarely contain the product name, so add `aliases:` (`es.corp.example: kibana`) and, to limit what the
 agent may target, `security.allowed_hosts`.
+
+### Sites that sign in at a provider you open yourself (`oauth2_manual_sites`)
+
+Some sites sign you in with a provider that securl must never give a password to (Google, GitHub, a company's single sign-on), and
+that will not let a program fill in its form. Outline with Google is one. For these, securl does the part that only it can do and
+you do the part that only you can:
+
+    oauth2_manual_sites:
+      - name: outline
+        match_host: docs.corp.example        # or aliases:
+        start_path: /auth/google             # where the site starts a sign-in (default /)
+        idp:
+          host: accounts.google.com          # the only host you are ever asked to open
+        # callback_path: /auth/google.callback   # hold the site to the callback path you know (default: what its own request names)
+        probe: {path: /api/auth.info, method: POST, expect_status: 200}   # how a session is checked (default: GET /, any 2xx)
+
+Run `securl doctor -site https://docs.corp.example` first: it starts a sign-in, asks nobody and plays no callback, and says whether the
+site sends you to the provider you configured, what cookies it sets and which parameters the request carries (names only, never a
+value).
+
+What happens at `session_open`, and why it has to be in this order. The site is the OAuth client, and when it starts a sign-in it
+sets a cookie of its own (a CSRF nonce) and sends the browser to the provider with a signed `state` that holds the hash of that
+cookie. When the provider sends the browser back, the site answers the callback only if the cookie that comes with it is the one the
+`state` was made for. So the sign-in has to be started by whoever plays the callback:
+
+1. securl **starts the sign-in itself**, with a cookie jar of its own, and does not follow the redirect. It checks the address the
+   site sent the browser to (the provider you configured, a request for a code, a return to the site) and shows nothing that fails
+   the check.
+2. You get the usual link, which needs the unlock code (`security.link_totp` must be on: without it the address would be in the
+   message in the clear, and securl does not make the link). The page shows the whole address and its host, and one link that opens
+   it in a new tab. Read the address; open it in **your own browser** and sign in there.
+3. The provider sends your browser to the site's callback address. That page may not open, and does not need to: copy the address
+   from the address bar and paste it into the box on the page. It is sealed like a password.
+4. securl checks it before it sends anything (the site, the callback path, the `state` of this sign-in, a code, no `#` part) and only
+   then plays it with the same jar, follows the redirects that stay on the site, and keeps the site's cookies and their expiry.
+
+No password is typed into securl and none is kept, so there is nothing to remember: when the site's session ends the agent gets
+`session_expired` and you sign in again. A sign-in that was started in your browser and pasted back here cannot work, because the
+site's cookie is in your browser's jar, not securl's. Only the authorization-code flow is supported: a provider that answers with a
+token after a `#` (the implicit flow) has nothing for securl to play, since a browser never sends that part to anyone. `idp.host` is
+checked against `security.allowed_hosts` when that is set, and the provider is always reached over https: the page shows a link for https only, so there is no switch for plain http.
+
+Page version 4 is required for the `oauth_paste` step, which is the first step whose page shows a link, and so the strictest: the
+address comes only from the encrypted part of the link, and the page shows it, and makes the link, only if it is https, has no user
+name or password and no `#`, and is at exactly the host the link names; otherwise it says why and shows nothing to submit. Publish the
+page alongside the binary: a hosted copy that is older than the binary refuses the link.
 
 ### The two TOTP factors (optional)
 

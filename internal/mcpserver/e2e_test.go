@@ -146,6 +146,22 @@ func setupWithClient(t *testing.T, hc *http.Client, tweak func(*config.Config)) 
 // test gets (the recorder as the DingTalk robot, local tunnels, the test vault).
 func setupFull(t *testing.T, hc *http.Client, opt mcpserver.Options, tweak func(*config.Config)) *env {
 	t.Helper()
+	return setupFullEntries(t, hc, opt, tweak, nil)
+}
+
+// setupFullWithVault is setupWithClient for a test that needs entries in the vault before the server starts (the secrets of the two
+// TOTP factors, say), given as name, value pairs.
+func setupFullWithVault(t *testing.T, hc *http.Client, tweak func(*config.Config), pairs ...string) *env {
+	t.Helper()
+	entries := map[string]string{}
+	for i := 0; i+1 < len(pairs); i += 2 {
+		entries[pairs[i]] = pairs[i+1]
+	}
+	return setupFullEntries(t, hc, mcpserver.Options{}, tweak, entries)
+}
+
+func setupFullEntries(t *testing.T, hc *http.Client, opt mcpserver.Options, tweak func(*config.Config), vaultEntries map[string]string) *env {
+	t.Helper()
 	browsertest.Require(t)
 	dir := t.TempDir()
 	if err := web.WriteTo(dir); err != nil {
@@ -161,7 +177,13 @@ func setupFull(t *testing.T, hc *http.Client, opt mcpserver.Options, tweak func(
 		tweak(cfg)
 	}
 	rec := &recorder{}
-	opt.Notifier, opt.Tunnels, opt.HTTP, opt.Log, opt.Vault = rec, localTunnels{}, hc, func(string, ...any) {}, testVault(t, cfg)
+	v := testVault(t, cfg)
+	for name, value := range vaultEntries {
+		if err := v.Put(name, []byte(value)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	opt.Notifier, opt.Tunnels, opt.HTTP, opt.Log, opt.Vault = rec, localTunnels{}, hc, func(string, ...any) {}, v
 	srv, _, err := mcpserver.New(cfg, opt)
 	if err != nil {
 		t.Fatal(err)

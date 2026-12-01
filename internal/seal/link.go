@@ -59,6 +59,12 @@ type LinkParams struct {
 	Site     string `json:"site"`
 	API      string `json:"u"`
 	Password []byte `json:"s"` // the round's one-shot seal password
+	// Authorize and IDPHost are for the one step (oauth_paste) whose page shows the person an address to open: the authorization
+	// address of an identity provider, and the host that securl was configured to accept for it. They are inside the encrypted body
+	// with the rest, and not in the clear of the link, because the address holds the state and the client id. A link that has no
+	// address leaves both out, so the links of every other step are unchanged.
+	Authorize string `json:"a,omitempty"`
+	IDPHost   string `json:"h,omitempty"`
 }
 
 var errLink = errors.New("link parameters cannot be opened")
@@ -108,6 +114,9 @@ func SealLink(candidates []string, c LinkContext, p LinkParams) (string, error) 
 	}
 	if len(p.Password) != PasswordSize || p.API == "" || p.Site == "" {
 		return "", errors.New("seal: link parameters are incomplete (site, api address and a 32-byte password are required)")
+	}
+	if (p.Authorize == "") != (p.IDPHost == "") {
+		return "", errors.New("seal: an authorization address and the host it must be at go together")
 	}
 	linkKey, err := randomBytes(keySize)
 	if err != nil {

@@ -154,6 +154,19 @@ type Asker interface {
 	Ask(ctx context.Context, mode string, fields []Field) (Credentials, error)
 }
 
+// OpenAddress is what a round that sends the person to an address of their own browser shows: the address, and the host it has to be
+// at (the identity provider the owner configured). It is handed over beside the fields, never inside one, so that nothing that reads
+// a field (a log, a saved record, a label) can mistake an address for a field's text.
+type OpenAddress struct {
+	URL  string
+	Host string
+}
+
+// AddressAsker is an Asker that can show an address. Only the step that finishes a sign-in in the person's own browser uses it.
+type AddressAsker interface {
+	AskAddress(ctx context.Context, mode string, addr OpenAddress, fields []Field) (Credentials, error)
+}
+
 var (
 	mu       sync.RWMutex
 	registry = map[string]Driver{}

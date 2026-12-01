@@ -94,6 +94,17 @@ type Result struct {
 		Src string `json:"src"`
 		W   int    `json:"w"`
 	} `json:"imgs"`
+	// Anchors is every link the page renders; AuthorizeShown and AuthorizeHost are the address the page shows to open, and its host.
+	Anchors []struct {
+		Href   string `json:"href"`
+		Text   string `json:"text"`
+		Rel    string `json:"rel"`
+		Target string `json:"target"`
+		Hidden bool   `json:"hidden"`
+	} `json:"anchors"`
+	AuthorizeShown         string   `json:"authorizeShown"`
+	AuthorizeHost          string   `json:"authorizeHost"`
+	OAuthBoxHidden         bool     `json:"oauthBoxHidden"`
 	Autocomplete           []string `json:"autocomplete"`
 	SubmitDisabledBefore   bool     `json:"submitDisabledBefore"`    // before the verification box is ticked
 	SubmitDisabledAfter    bool     `json:"submitDisabledAfter"`     // after ticking it
