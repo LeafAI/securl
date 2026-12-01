@@ -43,3 +43,26 @@ func (c *Config) hostListed(hostport string) bool {
 	}
 	return false
 }
+
+// validateOAuth2ManualSites checks the oauth2_manual_sites entries. The provider's host is the one a person is asked to open, so it has to
+// satisfy security.allowed_hosts when that list is set, as a site does. A name may not be used by an oauth2_sites entry too: one name,
+// one way to sign in.
+func (c *Config) validateOAuth2ManualSites() error {
+	seen := map[string]bool{}
+	for _, s := range c.OAuth2Sites {
+		seen[s.Name] = true
+	}
+	for _, s := range c.OAuth2ManualSites {
+		if err := s.Validate(); err != nil {
+			return err
+		}
+		if seen[s.Name] {
+			return fmt.Errorf("oauth2_manual_sites: %q is defined twice (or is also an oauth2_sites entry)", s.Name)
+		}
+		seen[s.Name] = true
+		if !c.hostListed(s.IDP.Host) {
+			return fmt.Errorf("oauth2_manual_sites %s: the identity provider %s is not in security.allowed_hosts", s.Name, s.IDP.Host)
+		}
+	}
+	return nil
+}

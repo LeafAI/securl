@@ -597,6 +597,13 @@ oauth2_sites:                # a site behind an OAuth 2.0 front (AWS ALB OIDC ac
       # login_method: auto   # auto | ldap | standard, as site_options.gitlab
     # on_consent: approve    # GitLab's first-time "Authorize application" page: approve (default) | fail
     # probe: {path: /graphql, expect_status: 200}
+oauth2_manual_sites:         # a site that signs you in at a provider you open yourself (Outline with Google): no password is typed or kept
+  - name: outline            # needs security.link_totp; securl starts the sign-in, shows you the address, and plays the one you paste back
+    match_host: docs.corp.example
+    start_path: /auth/google # where the site starts a sign-in (default /)
+    idp: {host: accounts.google.com}   # required: the ONLY host you are ever asked to open
+    # callback_path: /auth/google.callback
+    # probe: {path: /api/auth.info, method: POST, expect_status: 200}
 sites:                       # any other website, no Go needed
   - name: grafana
     match_host: grafana

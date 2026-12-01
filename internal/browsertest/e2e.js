@@ -45,7 +45,7 @@ const { chromium } = require('playwright');
   }
 
   // ---- unlocking: the link's parameters are encrypted and the page needs the long-period code ----
-  const unlockActions = ['locked', 'unlock-submit', 'unlock-submit-expect-fail', 'unlock-wrong-then-right', 'unlock-expect-refused'];
+  const unlockActions = ['locked', 'unlock-probe', 'unlock-submit', 'unlock-submit-expect-fail', 'unlock-wrong-then-right', 'unlock-expect-refused'];
   if (unlockActions.includes(action)) {
     await page.waitForSelector('#unlock:not([hidden])', { timeout: 10000 });
     const view = async (extra) => out(Object.assign({
@@ -86,6 +86,30 @@ const { chromium } = require('playwright');
       await typeUnlock(v.right);
       await page.waitForSelector('#main:not([hidden])', { timeout: 15000 });
       await view({ msg: failedMsg }); await browser.close(); return;
+    }
+    if (action === 'unlock-probe') {
+      // unlock, then say what the page shows (the same state as a plain link's probe), without submitting. The page either shows its
+      // form or refuses (a message of class "bad" and no form), and both are an answer to wait for.
+      await typeUnlock(v.unlock);
+      await page.waitForFunction(() => !document.getElementById('main').hidden || document.getElementById('msg').classList.contains('bad'), null, { timeout: 15000 });
+      await page.waitForTimeout(300);
+      out({
+        title: await page.title(),
+        bodyText: await page.evaluate(() => document.body.innerText),
+        fieldLabels: await page.$$eval('#fields label', (els) => els.map((e) => e.textContent)),
+        fieldTypes: await page.$$eval('#fields input:not(#f-seal-factor)', (els) => els.map((e) => e.type)),
+        autocomplete: await page.$$eval('#fields input:not(#f-seal-factor)', (els) => els.map((e) => e.autocomplete)),
+        anchors: await page.$$eval('a', (els) => els.map((e) => ({ href: e.getAttribute('href') || '', text: e.textContent, rel: e.getAttribute('rel') || '', target: e.getAttribute('target') || '', hidden: !!e.closest('[hidden]') }))),
+        authorizeShown: await page.evaluate(() => { const e = document.getElementById('oauth-url'); return e ? e.textContent : ''; }),
+        authorizeHost: await page.evaluate(() => { const e = document.getElementById('oauth-host'); return e ? e.textContent : ''; }),
+        oauthBoxHidden: await page.evaluate(() => { const e = document.getElementById('oauth'); return e ? e.hidden : true; }),
+        submitDisabledBefore: await page.$eval('#submit', (e) => e.disabled),
+        mainHidden: await hidden('#main'),
+        msg: await text('#msg'),
+        errors: [],
+      });
+      await browser.close();
+      return;
     }
     // unlock-submit: unlock, then fill the form and submit as usual
     await typeUnlock(v.unlock);
@@ -138,6 +162,12 @@ const { chromium } = require('playwright');
     autocomplete: await page.$$eval('#fields input:not(#f-seal-factor)', (els) => els.map((e) => e.autocomplete)),
     factorShown: (await page.$('#f-seal-factor')) !== null,
     imgs,
+    // every link the page renders, with what a click would do: a page that links to an address of a link's choosing is the way in
+    // for a phishing link, so a test must be able to say exactly which links there are
+    anchors: await page.$$eval('a', (els) => els.map((e) => ({ href: e.getAttribute('href') || '', text: e.textContent, rel: e.getAttribute('rel') || '', target: e.getAttribute('target') || '', hidden: !!e.closest('[hidden]') }))),
+    authorizeShown: await page.evaluate(() => { const e = document.getElementById('oauth-url'); return e ? e.textContent : ''; }),
+    authorizeHost: await page.evaluate(() => { const e = document.getElementById('oauth-host'); return e ? e.textContent : ''; }),
+    oauthBoxHidden: await page.evaluate(() => { const e = document.getElementById('oauth'); return e ? e.hidden : true; }),
   };
 
   if (action === 'remember-probe') {

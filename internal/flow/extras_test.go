@@ -97,3 +97,27 @@ func TestTheLinkOfAnExtrasStepCarriesTheDriversFieldsAndNotThePagesOwn(t *testin
 		t.Errorf("an extras step with no extras carries none: %+v", got)
 	}
 }
+
+// The oauth_paste step is told to the person in words, and its internal name is not in the message: what they are about to do is open
+// an address in their own browser, sign in there, and paste back what the browser ends on. The message never holds the address.
+func TestTheMessageSaysWhatTheOAuthPasteStepAsksAndNeverTheAddress(t *testing.T) {
+	f := extrasFlow()
+	msg := message(f, web.ModeOAuthPaste, 1, "https://page.example/#v=2", "ABCDEF0123456789ABCDEF", time.Now(), "", true, false)
+	for _, want := range []string{"own browser", "sign in there", "paste back the address it ends on"} {
+		if !strings.Contains(strings.ToLower(msg), want) {
+			t.Errorf("the message does not say %q:\n%s", want, msg)
+		}
+	}
+	if strings.Contains(msg, web.ModeOAuthPaste) {
+		t.Errorf("the message shows the step's internal name instead of words:\n%s", msg)
+	}
+	if !strings.Contains(msg, "Unlock code") {
+		t.Errorf("the message does not say the unlock code is needed:\n%s", msg)
+	}
+}
+
+// An ordinary round hands over no address: Ask is AskAddress with nothing to show, so no step but oauth_paste can ever show one.
+func TestAnOrdinaryAskShowsNoAddress(t *testing.T) {
+	var _ site.AddressAsker = (*Flow)(nil)
+	var _ site.Asker = (*Flow)(nil)
+}

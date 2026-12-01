@@ -358,3 +358,17 @@ func TestSecretOnCommandLineWarns(t *testing.T) {
 		t.Error("non-secret values need no warning")
 	}
 }
+
+func TestSiteListShowsASiteThatIsSignedInToInTheOwnBrowserAndWhere(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "c.yaml")
+	if err := os.WriteFile(path, []byte("oauth2_manual_sites:\n  - name: outline\n    match_host: docs.corp.example\n    idp: {host: accounts.google.com}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l := run(t, path, "", "site", "list")
+	if l.code != 0 || !strings.Contains(l.out, "outline  OAuth 2.0 site (you sign in at accounts.google.com in your own browser), matches hosts containing \"docs.corp.example\"") {
+		t.Fatalf("list:\n%s%s", l.out, l.err)
+	}
+	if strings.Contains(l.out, "(none;") {
+		t.Errorf("the list says there is nothing configured:\n%s", l.out)
+	}
+}

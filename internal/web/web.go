@@ -64,6 +64,13 @@ const (
 	ModeReplaceExtras = "credential_replace_x"
 )
 
+// ModeOAuthPaste is the step of a sign-in that a person finishes in their own browser, at an identity provider: the page shows the
+// authorization address (whole, so that the person can read it, and as a link that opens it) and takes back the address the browser
+// ended on. It is the one step whose link carries an address to open, and so the one with the strictest rules: the address is only
+// ever in the encrypted part of the link, with the host it must be at, and the page checks one against the other before it shows
+// a link. Its two fields are fixed on the page; a link may not name others.
+const ModeOAuthPaste = "oauth_paste"
+
 // Field is a custom form field carried in the link (mode "custom", and the two steps above).
 type Field struct {
 	Name   string `json:"name"`
@@ -90,6 +97,11 @@ type Round struct {
 	LinkDigits int
 
 	Fields []Field // only for a step that CarriesFields
+
+	// Authorize and IDPHost are only for ModeOAuthPaste: the address the person is asked to open and the host it has to be at (the
+	// identity provider that the owner configured). Both are inside the encrypted part of the link.
+	Authorize string
+	IDPHost   string
 }
 
 // MaxSiteLen is how much of the site name the page keeps. The seal binds the site name, so the server must bind
@@ -122,6 +134,9 @@ func Link(pageURL string, r Round) string {
 // LinkChecked builds the link, or says why it cannot. When encryption is requested (LinkDigits > 0) and impossible, it
 // is an error, never a plain link: the person would believe the parameters are hidden.
 func LinkChecked(pageURL string, r Round) (string, error) {
+	if err := r.checkAuthorize(); err != nil {
+		return "", err
+	}
 	enc := base64.RawURLEncoding
 	v := url.Values{}
 	v.Set("v", LinkVersion)
@@ -136,9 +151,9 @@ func LinkChecked(pageURL string, r Round) (string, error) {
 		b, _ := json.Marshal(r.Fields)
 		v.Set("fields", enc.EncodeToString(b))
 	}
-	if r.LinkDigits > 0 || len(r.LinkCodes) > 0 {
+	if r.encrypted() {
 		blob, err := seal.SealLink(r.LinkCodes, seal.LinkContext{Fingerprint: r.Fingerprint, Mode: r.Mode, Round: r.N},
-			seal.LinkParams{Site: BoundSite(r.Site), API: r.APIBase, Password: r.Password})
+			seal.LinkParams{Site: BoundSite(r.Site), API: r.APIBase, Password: r.Password, Authorize: r.Authorize, IDPHost: r.IDPHost})
 		if err != nil {
 			return "", fmt.Errorf("encrypting the link parameters: %w", err)
 		}
@@ -153,4 +168,25 @@ func LinkChecked(pageURL string, r Round) (string, error) {
 		v.Set("s", enc.EncodeToString(r.Password))
 	}
 	return strings.TrimRight(pageURL, "#") + "#" + v.Encode(), nil
+}
+
+// encrypted says whether the link of this round hides its parameters. It is the one test both the link's construction and the check of
+// the authorization address use, so that they cannot disagree about whether an address would end up in the clear.
+func (r Round) encrypted() bool { return r.LinkDigits > 0 || len(r.LinkCodes) > 0 }
+
+// checkAuthorize holds the authorization address to the one step that takes it, and to an encrypted link: a plain link would put the
+// address, which holds the state and the client id, in the DingTalk message in the clear, and would make the person believe it is hidden.
+func (r Round) checkAuthorize() error {
+	has := r.Authorize != "" || r.IDPHost != ""
+	switch {
+	case r.Mode != ModeOAuthPaste && has:
+		return fmt.Errorf("an authorization address is only for the %s step, not %q", ModeOAuthPaste, r.Mode)
+	case r.Mode != ModeOAuthPaste:
+		return nil
+	case r.Authorize == "" || r.IDPHost == "":
+		return fmt.Errorf("the %s step needs the authorization address and the host it must be at", ModeOAuthPaste)
+	case !r.encrypted():
+		return fmt.Errorf("the %s step is only made with an encrypted link: switch on security.link_totp, or the address would be in the message in the clear", ModeOAuthPaste)
+	}
+	return nil
 }

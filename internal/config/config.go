@@ -14,6 +14,7 @@ import (
 	"github.com/LeafAI/securl/internal/seal"
 	"github.com/LeafAI/securl/internal/site/generic"
 	"github.com/LeafAI/securl/internal/site/oauth2flow"
+	"github.com/LeafAI/securl/internal/site/oauth2manual"
 	"github.com/LeafAI/securl/internal/totp"
 	"github.com/LeafAI/securl/internal/vault"
 )
@@ -42,6 +43,9 @@ type Config struct {
 	Sites []generic.Spec `yaml:"sites"`
 	// OAuth2Sites defines sites behind an OAuth 2.0 front (an AWS ALB OIDC action, a proxy) with GitLab as the identity provider.
 	OAuth2Sites []oauth2flow.Spec `yaml:"oauth2_sites"`
+	// OAuth2ManualSites defines sites whose sign-in is an OAuth 2.0 authorization-code flow that a person finishes in their own browser, at any
+	// identity provider (Google, GitHub, a company's single sign-on): securl is shown the address the browser ended on, and plays it.
+	OAuth2ManualSites []oauth2manual.Spec `yaml:"oauth2_manual_sites"`
 	// Databases lists the PostgreSQL and MySQL databases an agent may run SQL against (non-production only).
 	Databases []Database `yaml:"databases"`
 	// Redis lists the Redis servers an agent may use, by name. Their passwords are typed on a page and kept in the vault.
@@ -208,6 +212,9 @@ func (c *Config) Validate() error {
 		return err
 	}
 	if err := c.validateOAuth2Sites(); err != nil {
+		return err
+	}
+	if err := c.validateOAuth2ManualSites(); err != nil {
 		return err
 	}
 	if err := c.Telegram.validate(); err != nil {

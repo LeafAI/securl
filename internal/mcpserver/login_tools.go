@@ -23,6 +23,7 @@ import (
 	"github.com/LeafAI/securl/internal/rocketmqsite"
 	"github.com/LeafAI/securl/internal/session"
 	"github.com/LeafAI/securl/internal/site"
+	"github.com/LeafAI/securl/internal/site/oauth2manual"
 	"github.com/LeafAI/securl/internal/telegramsite"
 	"github.com/LeafAI/securl/internal/zulipsite"
 )
@@ -333,14 +334,19 @@ var builtinInfo = map[string]SiteInfo{
 
 func (s *Server) sites(_ context.Context, _ *mcp.CallToolRequest, _ Empty) (any, *ToolError) {
 	var out SitesOutput
-	oauth := map[string]bool{}
+	oauth, manual := map[string]bool{}, map[string]bool{}
 	for _, o := range s.cfg.OAuth2Sites {
 		oauth[o.Name] = true
+	}
+	for _, o := range s.cfg.OAuth2ManualSites {
+		manual[o.Name] = true
 	}
 	for _, n := range site.Names() {
 		info, ok := builtinInfo[n]
 		info.Name, info.Source = n, "builtin"
-		if oauth[n] {
+		if manual[n] {
+			info = SiteInfo{Name: n, Auth: "cookie", NeedsLogin: true, Rounds: []string{oauth2manual.Mode}, Match: "configured match_host", Source: "config"}
+		} else if oauth[n] {
 			info = SiteInfo{Name: n, Auth: "cookie", NeedsLogin: true, Rounds: []string{"login", "totp?"}, Match: "configured match_host", Source: "config"}
 		} else if !ok {
 			info = SiteInfo{Name: n, Auth: "cookie", NeedsLogin: true, Rounds: []string{"login", "totp?"}, Match: "configured match_host", Source: "config"}

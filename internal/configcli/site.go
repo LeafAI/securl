@@ -269,7 +269,10 @@ func siteList(env Env) error {
 	for _, s := range cfg.OAuth2Sites {
 		fmt.Fprintf(env.Out, "  %s  OAuth 2.0 site (GitLab sign-in at %s), matches hosts containing %q\n", s.Name, s.IDPHost(), s.MatchHost)
 	}
-	if len(list) == 0 && len(cfg.Sites) == 0 && len(cfg.OAuth2Sites) == 0 {
+	for _, s := range cfg.OAuth2ManualSites {
+		fmt.Fprintf(env.Out, "  %s  OAuth 2.0 site (you sign in at %s in your own browser), matches hosts containing %q\n", s.Name, s.IDP.Host, s.MatchHost)
+	}
+	if len(list) == 0 && len(cfg.Sites) == 0 && len(cfg.OAuth2Sites) == 0 && len(cfg.OAuth2ManualSites) == 0 {
 		fmt.Fprintln(env.Out, "  (none; sites whose host name contains the product name, e.g. gitlab.corp.example, work without any setting)")
 	}
 	return nil

@@ -49,6 +49,13 @@ func newRigFull(t *testing.T, mode string, fields []web.Field, f api.Factor, lin
 // address and which grant duration the person is agreeing to, so a test of them needs one.
 func newRigSite(t *testing.T, siteText, mode string, fields []web.Field, f api.Factor, linkCodes []string, linkDigits int) *rig {
 	t.Helper()
+	return newRigAuthorize(t, siteText, mode, fields, f, linkCodes, linkDigits, "", "")
+}
+
+// newRigAuthorize is newRigSite for the step that shows an authorization address (oauth_paste), given the address and the host it
+// must be at, both of which go inside the encrypted part of the link.
+func newRigAuthorize(t *testing.T, siteText, mode string, fields []web.Field, f api.Factor, linkCodes []string, linkDigits int, authorize, idpHost string) *rig {
+	t.Helper()
 	browsertest.Require(t)
 	k, err := keyring.NewMemoryPool(8, time.Hour).Acquire()
 	if err != nil {
@@ -72,7 +79,7 @@ func newRigSite(t *testing.T, siteText, mode string, fields []web.Field, f api.F
 	link := web.Link("file://"+dir+"/index.html", web.Round{
 		Site: siteText, Mode: mode, N: 1, APIBase: fmt.Sprintf("http://127.0.0.1:%d/%s", port, round.Token),
 		PublicKey: pub, Fingerprint: k.Fingerprint(), Password: round.Password(), FactorDigits: srv.FactorDigits(),
-		LinkCodes: linkCodes, LinkDigits: linkDigits, Fields: fields,
+		LinkCodes: linkCodes, LinkDigits: linkDigits, Fields: fields, Authorize: authorize, IDPHost: idpHost,
 	})
 	return &rig{t: t, dir: dir, round: round, frag: browsertest.Fragment(link), key: k, srv: srv}
 }
