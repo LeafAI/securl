@@ -20,6 +20,8 @@ const (
 	maxSpecLen = 256
 	// maxPathParts bounds the depth of a repository path: GitLab nests groups, not without end.
 	maxPathParts = 10
+	// maxSubParts bounds the depth of a package directory in a repository.
+	maxSubParts = 6
 )
 
 // A pinned revision is a full commit hash (40 hex digits: git cannot fetch an abbreviated one) or a version tag like v1.2.3 (with an optional
@@ -32,11 +34,23 @@ var (
 	pathPart   = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
 )
 
-// Spec is one external driver: the repository and the revision of it to build.
+// Spec is one external driver: the repository, the package in it, and the revision of it to build.
 type Spec struct {
 	Host string // gitlab.example.com or gitlab.example.com:2222
-	Path string // group/subgroup/repo, without a .git suffix
+	Path string // group/subgroup/repo, without a .git suffix: the repository
+	Sub  string // the directory of the driver in the repository (admin, tools/admin), or "" for the repository's own package
 	Rev  string // a commit hash or a version tag
+}
+
+// Repo names the repository and the revision of it: two specs with the same Repo are packages of one checkout, which is fetched once.
+func (s Spec) Repo() string { return s.Host + "/" + s.Path + "@" + s.Rev }
+
+// Package is the import path of the driver: the module's path, and the directory in it, as Go writes the path of a package.
+func (s Spec) Package() string {
+	if s.Sub == "" {
+		return s.Module()
+	}
+	return s.Module() + "/" + s.Sub
 }
 
 // ParseSpec reads host/path@revision. The error says what is wrong and never repeats what was given.
@@ -80,7 +94,10 @@ func ParseSpec(in string) (Spec, error) {
 	if err := checkHost(host); err != nil {
 		return Spec{}, err
 	}
-	path = strings.TrimSuffix(path, ".git")
+	path, sub, err := splitRepository(path)
+	if err != nil {
+		return Spec{}, err
+	}
 	parts := strings.Split(path, "/")
 	if len(parts) > maxPathParts {
 		return Spec{}, fmt.Errorf("the path is too deep (at most %d names)", maxPathParts)
@@ -95,11 +112,63 @@ func ParseSpec(in string) (Spec, error) {
 			return Spec{}, errors.New("the path must be plain names separated by single slashes (no .., no empty part, nothing starting with - or .)")
 		}
 	}
-	s := Spec{Host: host, Path: path, Rev: rev}
+	if err := checkSub(sub); err != nil {
+		return Spec{}, err
+	}
+	s := Spec{Host: host, Path: path, Sub: sub, Rev: rev}
 	if isSecurl(s) {
 		return Spec{}, errors.New("this is securl itself, not a driver: a driver lives in its own repository")
 	}
 	return s, nil
+}
+
+// splitRepository cuts the path of a driver into the repository and the directory in it. A path may hold groups in groups, so the
+// path alone cannot say where the repository ends; Go has the same difficulty and settles it the same way, with ".git": the
+// repository ends at the segment that ends in ".git", and what follows is a directory in it. A path with no such segment is one
+// repository, as it always was. Nothing is looked up: the cut is made from the text alone.
+func splitRepository(path string) (repo, sub string, err error) {
+	parts := strings.Split(path, "/")
+	cut := -1
+	for i, p := range parts {
+		if !strings.HasSuffix(p, ".git") || p == ".git" {
+			continue
+		}
+		if cut >= 0 {
+			return "", "", errors.New("a driver is in one repository: a second .git cannot end another one inside it")
+		}
+		cut = i
+	}
+	if cut < 0 {
+		return path, "", nil
+	}
+	parts[cut] = strings.TrimSuffix(parts[cut], ".git")
+	return strings.Join(parts[:cut+1], "/"), strings.Join(parts[cut+1:], "/"), nil
+}
+
+// checkSub holds the directory of a driver to plain names that Go can import from outside the repository: not internal (Go refuses
+// it to a package outside the tree), and not vendor or testdata (nobody means to build a driver there).
+func checkSub(sub string) error {
+	if sub == "" {
+		return nil
+	}
+	parts := strings.Split(sub, "/")
+	if len(parts) > maxSubParts {
+		return fmt.Errorf("the package path is too deep (at most %d names)", maxSubParts)
+	}
+	for _, p := range parts {
+		// pathPart already refuses "", "." and "..": they are named here as well so that loosening the pattern can never let a parent
+		// directory through, as for the repository's own path.
+		if p == "" || p == "." || p == ".." || !pathPart.MatchString(p) {
+			return errors.New("the package path must be plain names separated by single slashes (no .., no empty part, nothing starting with - or .)")
+		}
+		switch p {
+		case "internal":
+			return errors.New("a package under internal cannot be imported from outside its repository: put the driver in a directory that is not internal")
+		case "vendor", "testdata":
+			return errors.New("a package under vendor or testdata is not a driver: put the driver in another directory")
+		}
+	}
+	return nil
 }
 
 // isScpForm recognises user@host:path, the way git writes an ssh address. The first @ comes before the first / and a : follows it;
@@ -145,16 +214,21 @@ func ParseList(in string) ([]Spec, error) {
 		return nil, fmt.Errorf("too many drivers (at most %d)", MaxSpecs)
 	}
 	seen := map[string]bool{}
+	revOf := map[string]string{} // the revision each repository was asked for
 	out := make([]Spec, 0, len(fields))
 	for _, f := range fields {
 		s, err := ParseSpec(f)
 		if err != nil {
 			return nil, err
 		}
-		if seen[s.Module()] {
-			return nil, fmt.Errorf("the driver %s is listed twice", s.Module())
+		if seen[s.Package()] {
+			return nil, fmt.Errorf("the driver %s is listed twice", s.Package())
 		}
-		seen[s.Module()] = true
+		seen[s.Package()] = true
+		if r, ok := revOf[s.Module()]; ok && r != s.Rev {
+			return nil, fmt.Errorf("the repository %s is asked for at two revisions: one binary would hold two copies of it, so give one revision for all its drivers", s.Module())
+		}
+		revOf[s.Module()] = s.Rev
 		out = append(out, s)
 	}
 	return out, nil
@@ -171,5 +245,10 @@ func (s Spec) CloneURL() string {
 	return "git@" + s.Host + ":" + s.Path + ".git"
 }
 
-// String is the spec as it was written.
-func (s Spec) String() string { return s.Module() + "@" + s.Rev }
+// String is the spec as it was written, less a ".git" that ends the repository when there is no package after it.
+func (s Spec) String() string {
+	if s.Sub == "" {
+		return s.Module() + "@" + s.Rev
+	}
+	return s.Module() + ".git/" + s.Sub + "@" + s.Rev
+}
