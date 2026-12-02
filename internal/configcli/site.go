@@ -11,17 +11,20 @@ import (
 	"github.com/LeafAI/securl/internal/configedit"
 	"github.com/LeafAI/securl/internal/mcpserver"
 	"github.com/LeafAI/securl/internal/site"
+	"github.com/LeafAI/securl/internal/site/oauth2manual"
 )
 
 func cmdSite(env Env, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: securl config site add [url] | custom | list | remove <host|name>")
+		return errors.New("usage: securl config site add [url] | custom | oauth [url] | list | remove <host|name>")
 	}
 	switch args[0] {
 	case "add":
 		return siteAdd(env, args[1:])
 	case "custom":
 		return siteCustom(env)
+	case "oauth":
+		return siteOAuth(env, args[1:])
 	case "list":
 		return siteList(env)
 	case "remove":
@@ -30,7 +33,7 @@ func cmdSite(env Env, args []string) error {
 		}
 		return siteRemove(env, args[1])
 	}
-	return fmt.Errorf("unknown site command %q (add, custom, list, remove)", args[0])
+	return fmt.Errorf("unknown site command %q (add, custom, oauth, list, remove)", args[0])
 }
 
 func parseSiteURL(raw string) (*url.URL, error) {
@@ -270,12 +273,25 @@ func siteList(env Env) error {
 		fmt.Fprintf(env.Out, "  %s  OAuth 2.0 site (GitLab sign-in at %s), matches hosts containing %q\n", s.Name, s.IDPHost(), s.MatchHost)
 	}
 	for _, s := range cfg.OAuth2ManualSites {
-		fmt.Fprintf(env.Out, "  %s  OAuth 2.0 site (you sign in at %s in your own browser), matches hosts containing %q\n", s.Name, s.IDP.Host, s.MatchHost)
+		fmt.Fprintf(env.Out, "  %s  %s, matches hosts containing %q\n", s.Name, describeOAuthSite(s), s.MatchHost)
 	}
 	if len(list) == 0 && len(cfg.Sites) == 0 && len(cfg.OAuth2Sites) == 0 && len(cfg.OAuth2ManualSites) == 0 {
 		fmt.Fprintln(env.Out, "  (none; sites whose host name contains the product name, e.g. gitlab.corp.example, work without any setting)")
 	}
 	return nil
+}
+
+// describeOAuthSite says, of a site signed in to in the person's own browser, which app it is (when it names one) and where the person
+// signs in, using the table's host for a site that names its provider.
+func describeOAuthSite(s oauth2manual.Spec) string {
+	host := s.IDP.Host
+	if r, err := oauth2manual.Resolve(s); err == nil {
+		host = r.IDP.Host
+	}
+	if s.App != "" {
+		return fmt.Sprintf("OAuth 2.0 site (%s, you sign in at %s in your own browser)", s.App, host)
+	}
+	return fmt.Sprintf("OAuth 2.0 site (you sign in at %s in your own browser)", host)
 }
 
 func siteRemove(env Env, what string) error {
@@ -285,6 +301,9 @@ func siteRemove(env Env, what string) error {
 	}
 	host := strings.TrimSpace(what)
 	removed := ed.RemoveSite(host)
+	if ed.RemoveOAuth2ManualSite(host) {
+		removed = true
+	}
 	for _, k := range []string{"aliases.", "roots."} {
 		if ok, err := ed.Unset(k + host); err != nil {
 			return err

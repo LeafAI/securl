@@ -268,6 +268,9 @@ securl doctor                          # everything should be [ok]; the vault sh
   A site served under a path needs a root: `securl config set roots.elk.corp.example https://elk.corp.example/kibana`.
 - To limit what an agent may reach: `securl config set security.allowed_hosts "*.corp.example"`.
 - A site that is not built in: `securl config site custom` asks for the login form step by step.
+- A site that signs people in at a provider they open themselves (Outline with Google, an `oauth2_manual_sites` entry): `securl config site oauth <url>`
+  asks the application and the provider, and needs `security.link_totp` on. For Outline `request` can read with the session cookie; a write needs
+  a CSRF header that securl does not add, so tell the user a write is not possible yet.
 - **List the databases of every target.** Without a list of databases, any database name an agent gives is tried: the account
   decides what it can reach. With a list, any other name is refused (`database_not_allowed`) before a connection is made.
   `securl config db add` asks for them.

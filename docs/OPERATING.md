@@ -250,18 +250,57 @@ agent may target, `security.allowed_hosts`.
 
 Some sites sign you in with a provider that securl must never give a password to (Google, GitHub, a company's single sign-on), and
 that will not let a program fill in its form. Outline with Google is one. For these, securl does the part that only it can do and
-you do the part that only you can:
+you do the part that only you can. Add one with questions, no YAML:
+
+    securl config site oauth https://docs.corp.example
+
+It asks the application, the provider and a name. securl knows these, and each value of the table was checked against the
+application's source or a live site; nothing is in it that was not:
+
+| App | Provider | Start | Callback | Provider's host |
+|---|---|---|---|---|
+| `outline` | `google` | `/auth/google` | `/auth/google.callback` | `accounts.google.com` |
+| `outline` | `discord` | `/auth/discord` | `/auth/discord.callback` | `discord.com` |
+
+An app also gives how a session is checked: for `outline` that is `POST /api/auth.info`, which answers who the session is, is a read, and
+needs no CSRF token. In the file a site that names them is just this, and the table fills in the rest:
 
     oauth2_manual_sites:
-      - name: outline
+      - name: docs
         match_host: docs.corp.example        # or aliases:
-        start_path: /auth/google             # where the site starts a sign-in (default /)
+        app: outline
+        provider: google
+
+Only what you chose is written: the table's values are not copied into your file, so a value that is corrected in a later securl is
+corrected for you. What you write beats the table, field by field, and what you leave out is filled in:
+
+    oauth2_manual_sites:
+      - name: docs
+        match_host: docs.corp.example
+        app: outline
+        provider: google
+        probe: {path: /api/documents.info}     # yours; the method and the status still come from the app
+
+A provider or an app that is not built in is a site you write out, and `securl config site oauth` asks for each value: Slack and Azure
+(their hosts depend on the library and on your tenant) and GitHub (its source was not read) are not in the table, and an OIDC provider is
+your deployment's own, so give its host. A site written out has no `app`:
+
+    oauth2_manual_sites:
+      - name: wiki
+        match_host: wiki.corp.example
+        start_path: /auth/oidc               # where the site starts a sign-in (default /)
         idp:
-          host: accounts.google.com          # the only host you are ever asked to open
-        # callback_path: /auth/google.callback   # hold the site to the callback path you know (default: what its own request names)
+          host: sso.corp.example             # the only host you are ever asked to open
+        # callback_path: /auth/oidc.callback   # hold the site to the callback path you know (default: what its own request names)
         probe: {path: /api/auth.info, method: POST, expect_status: 200}   # how a session is checked (default: GET /, any 2xx)
 
-Run `securl doctor -site https://docs.corp.example` first: it starts a sign-in, asks nobody and plays no callback, and says whether the
+**What `request` can do with Outline.** securl sends the session cookie, and Outline accepts it for what it calls a read (`auth.info`,
+`documents.info`, `documents.list`, `documents.search` and the like). A write with cookie authentication also needs the CSRF token in
+the `x-csrf-token` header, a copy of the value of the `__Host-csrfToken` cookie, and securl does not add that header, so Outline answers
+a write with a CSRF error. Reading works; writing does not yet.
+
+Run `securl doctor -site https://docs.corp.example` first: for a site that names an app it says which values the built-in app gave and
+which are written by the owner, and then it starts a sign-in, asks nobody and plays no callback, and says whether the
 site sends you to the provider you configured, what cookies it sets and which parameters the request carries (names only, never a
 value).
 

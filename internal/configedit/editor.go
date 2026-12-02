@@ -14,6 +14,7 @@ import (
 	"github.com/LeafAI/securl/internal/filelock"
 	"github.com/LeafAI/securl/internal/site/generic"
 	"github.com/LeafAI/securl/internal/site/oauth2flow"
+	"github.com/LeafAI/securl/internal/site/oauth2manual"
 )
 
 // Editor holds a config file as a YAML node tree. Methods mutate the tree; Save validates and writes it.
@@ -207,6 +208,48 @@ func (e *Editor) RemoveSite(name string) bool {
 			seq.Content = append(seq.Content[:i], seq.Content[i+1:]...)
 			if len(seq.Content) == 0 {
 				mapDelete(e.root, "sites")
+			}
+			return true
+		}
+	}
+	return false
+}
+
+// SetOAuth2ManualSite adds or replaces (by name) a site that is signed in to in the person's own browser. Only what the owner chose is
+// written: a spec that names its app and provider is written as those two, and the table's start path, callback path, provider host and
+// probe are not copied into the file, so that securl can correct a value of the table later without every owner's file keeping the old one.
+func (e *Editor) SetOAuth2ManualSite(spec oauth2manual.Spec) error {
+	var node yaml.Node
+	if err := node.Encode(spec); err != nil {
+		return fmt.Errorf("encode site %s: %w", spec.Name, err)
+	}
+	seq := mapGet(e.root, "oauth2_manual_sites")
+	if seq == nil || seq.Kind != yaml.SequenceNode {
+		seq = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+		mapSet(e.root, "oauth2_manual_sites", seq)
+	}
+	for i, c := range seq.Content {
+		if m := mapGet(c, "name"); m != nil && m.Value == spec.Name {
+			node.HeadComment = c.HeadComment
+			seq.Content[i] = &node
+			return nil
+		}
+	}
+	seq.Content = append(seq.Content, &node)
+	return nil
+}
+
+// RemoveOAuth2ManualSite deletes a site of that kind by name.
+func (e *Editor) RemoveOAuth2ManualSite(name string) bool {
+	seq := mapGet(e.root, "oauth2_manual_sites")
+	if seq == nil {
+		return false
+	}
+	for i, c := range seq.Content {
+		if m := mapGet(c, "name"); m != nil && m.Value == name {
+			seq.Content = append(seq.Content[:i], seq.Content[i+1:]...)
+			if len(seq.Content) == 0 {
+				mapDelete(e.root, "oauth2_manual_sites")
 			}
 			return true
 		}

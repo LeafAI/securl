@@ -46,14 +46,23 @@ const maxHops = 10
 
 type driver struct {
 	spec Spec
+	// app and filled say what a built-in app and provider gave this site (the app's name, and each value with the name it has in the
+	// file), so that doctor can tell it from what the owner wrote. Both are empty for a site that names no app.
+	app    string
+	filled map[string]string
 }
 
 // New validates spec and returns the driver for it.
 func New(spec Spec) (site.Driver, error) {
-	if err := spec.Validate(); err != nil {
+	app := spec.App
+	resolved, filled, err := ResolveReport(spec)
+	if err != nil {
 		return nil, err
 	}
-	return &driver{spec: spec}, nil
+	if err := resolved.Validate(); err != nil {
+		return nil, err
+	}
+	return &driver{spec: resolved, app: app, filled: filled}, nil
 }
 
 func (d *driver) Name() string     { return d.spec.Name }
@@ -301,7 +310,7 @@ func (d *driver) Inspect(ctx context.Context, base *url.URL, hc *http.Client) ([
 		hc = &http.Client{}
 	}
 	st, err := d.begin(ctx, site.NoRedirect(site.JarClient(hc)), base)
-	var out []string
+	out := d.presetLines()
 	if len(st.cookies) > 0 {
 		out = append(out, "cookies the site set when it started a sign-in: "+strings.Join(uniq(st.cookies), ", ")+" (the sign-in must be started by securl for the site to accept the callback)")
 	}
@@ -318,6 +327,26 @@ func (d *driver) Inspect(ctx context.Context, base *url.URL, hc *http.Client) ([
 		return out, nil
 	}
 	return out, err
+}
+
+// presetLines tells what a built-in app gave the site and what the owner wrote, so that nobody has to guess which value is whose.
+func (d *driver) presetLines() []string {
+	if d.app == "" {
+		return nil
+	}
+	out := []string{"the built-in app " + d.app + " is used: values it gave are marked below, and the rest are written in the configuration"}
+	own := map[string]string{"start_path": d.spec.StartPath, "callback_path": d.spec.CallbackPath, "idp.host": d.spec.IDP.Host,
+		"probe.path": d.spec.Probe.Path, "probe.method": d.spec.Probe.Method}
+	for _, k := range []string{"start_path", "callback_path", "idp.host", "probe.path", "probe.method", "probe.expect_status"} {
+		if v, ok := d.filled[k]; ok {
+			out = append(out, "  "+k+": "+v+" (from the built-in app)")
+		} else if v := own[k]; v != "" {
+			out = append(out, "  "+k+": written by the owner ("+v+")")
+		} else if k == "probe.expect_status" && d.spec.Probe.ExpectStatus != 0 {
+			out = append(out, "  "+k+": written by the owner ("+fmt.Sprint(d.spec.Probe.ExpectStatus)+")")
+		}
+	}
+	return out
 }
 
 func uniq(in []string) []string {

@@ -81,7 +81,7 @@ func TestEverySecurlCommandInTheSkillExists(t *testing.T) {
 		"db":       {"targets": true, "query": true, "exec": true},
 		"archery":  {"instances": true, "groups": true, "query": true, "run-sql": true, "wait": true, "workflow-status": true, "cancel": true},
 	}
-	siteSub := map[string]bool{"add": true, "custom": true, "list": true, "remove": true}
+	siteSub := map[string]bool{"add": true, "custom": true, "oauth": true, "list": true, "remove": true}
 	totpSub := map[string]bool{"init": true, "code": true, "status": true, "on": true, "off": true}
 	dbSub := map[string]bool{"add": true, "list": true, "remove": true}
 	telegramSub := map[string]bool{"add": true, "list": true, "remove": true}
@@ -835,7 +835,7 @@ func TestTheSkillNamesTheCommandsThatAreNotToolsToo(t *testing.T) {
 	}
 	// and the ones that belong to setting up are where setting up is described
 	s := readSkill(t)
-	for _, c := range []string{"securl config init", "securl config show", "securl config set", "securl config site add", "securl config db add", "securl config db list", "securl config db remove", "securl config totp"} {
+	for _, c := range []string{"securl config init", "securl config show", "securl config set", "securl config site add", "securl config site oauth", "securl config db add", "securl config db list", "securl config db remove", "securl config totp"} {
 		if !strings.Contains(s, c) {
 			t.Errorf("the skill never names `%s`", c)
 		}
