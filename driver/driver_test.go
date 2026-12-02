@@ -28,6 +28,8 @@ func TestEveryExportedTypeIsTheSameTypeAsTheInternalOne(t *testing.T) {
 		"Configurable":    {reflect.TypeFor[driver.Configurable](), reflect.TypeFor[site.Configurable]()},
 		"LoginExtras":     {reflect.TypeFor[driver.LoginExtras](), reflect.TypeFor[site.LoginExtras]()},
 		"SecondFactor":    {reflect.TypeFor[driver.SecondFactor](), reflect.TypeFor[site.SecondFactor]()},
+		"CSRF":            {reflect.TypeFor[driver.CSRF](), reflect.TypeFor[site.CSRF]()},
+		"CSRFRule":        {reflect.TypeFor[driver.CSRFRule](), reflect.TypeFor[site.CSRFRule]()},
 	} {
 		if pair[0] != pair[1] {
 			t.Errorf("driver.%s is %v, not %v: it must be an alias", name, pair[0], pair[1])

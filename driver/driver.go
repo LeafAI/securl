@@ -51,6 +51,10 @@ type (
 	LoginExtras = site.LoginExtras
 	// SecondFactor makes securl put a one-time code, made from the seed the person saved, on the driver's site's requests.
 	SecondFactor = site.SecondFactor
+	// CSRF makes securl copy the value of a cookie the site issued into a header of each request that changes something, as a site
+	// that checks a double-submit token wants. CSRFRule is what the driver returns: the header, the cookies, and a page that issues one.
+	CSRF     = site.CSRF
+	CSRFRule = site.CSRFRule
 )
 
 // The errors a driver wraps so that securl can tell what went wrong.

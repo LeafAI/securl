@@ -251,6 +251,13 @@ the header itself (`X-Ga-Code` is refused). The audit log says a request carried
   nothing sent, until the person approves again. A site that locks an account after a few wrong codes would lock this one, so securl
   does not try again and again; a new approval is a new grant and makes it possible to try once more.
 
+**A CSRF token on writes (a site whose driver asks for it).** Some sites want, on a request that changes something, a header that holds
+the value of a cookie they issued (Outline: `x-csrf-token` equal to `__Host-csrfToken`). The value is only ever in a `Set-Cookie` answer,
+which the agent is never shown, so the agent could not send it; securl does. It reads the cookie from the session at the moment each
+request goes out (the site renews it), puts it in the header the driver named on a `POST`, `PUT`, `PATCH` or `DELETE` only, asks the page the
+driver named once when the session has no cookie yet, and scrubs the value from what the site answers. The agent cannot send the header
+(`invalid_argument`). A site whose driver names nothing is unchanged. The audit log says a request carried a token (`csrf`), never the token.
+
 Errors: `second_factor_required`, `second_factor_refused`, `vault_locked`/`vault_not_initialized`, `no_session`, `host_not_allowed`, `request_not_allowed` (Archery, see above), `invalid_argument` (the refusals above,
 before anything is sent), `session_expired`, `site_unreachable` (the message never contains the URL or a credential).
 Each call is audited as `request`: method, path (never the query), status, size, host.

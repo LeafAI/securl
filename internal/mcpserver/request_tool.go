@@ -51,12 +51,16 @@ func (s *Server) request(ctx context.Context, _ *mcp.CallToolRequest, in Request
 		s.audit.Record(audit.Event{Event: "request", Site: siteName, Host: base.Host, Method: in.Method, Path: in.Path, Result: terr.Code, SecondFactor: true})
 		return nil, terr
 	}
+	var csrf *site.CSRFRule
+	if c, ok := driver.(site.CSRF); ok {
+		csrf = c.CSRFRule()
+	}
 	px := &proxy.Proxy{HC: s.grantClient(s.hc, base, sess.ApprovalID), MaxResponseBytes: in.MaxResponseBytes}
 	res, err := px.Do(ctx, sess, proxy.Request{
 		Base: base, Method: in.Method, Path: in.Path, Query: multiValues(in.Query), Headers: in.Headers,
 		JSON: in.JSON, Form: multiValues(in.Form), Text: in.Text, Base64: in.Base64,
 		FollowRedirects: in.FollowRedirects, Timeout: time.Duration(in.TimeoutSeconds) * time.Second,
-		SecondFactor: factor,
+		SecondFactor: factor, CSRF: csrf,
 	})
 	if err != nil {
 		if sess.ApprovalID != "" {
@@ -74,7 +78,7 @@ func (s *Server) request(ctx context.Context, _ *mcp.CallToolRequest, in Request
 		k.refused.refuse(site.Key(base), sess.ApprovalID)
 	}
 	s.audit.Record(audit.Event{Event: "request", Site: siteName, Host: base.Host, Method: in.Method, Path: res.FinalPathOr(in.Path),
-		Status: res.Status, Bytes: res.TotalBytes, SecondFactor: factor != nil})
+		Status: res.Status, Bytes: res.TotalBytes, SecondFactor: factor != nil, CSRF: res.CSRFSent})
 	out := RequestOutput{Status: res.Status, Headers: res.Headers, Body: res.Body, BodyIsBase64: res.BodyIsBase64,
 		Truncated: res.Truncated, TotalBytes: res.TotalBytes, Redactions: res.Redactions, Withheld: res.Withheld, FinalPath: res.FinalPath}
 	if res.Status == 401 {

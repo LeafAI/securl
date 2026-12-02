@@ -78,6 +78,10 @@ type Request struct {
 
 	// SecondFactor, when set, puts a one-time code on the request (see SecondFactor).
 	SecondFactor *SecondFactor
+
+	// CSRF, when set, copies the value of one of the site's cookies into a header of each request that changes something (see
+	// site.CSRF). The value is read from the cookies each request is about to carry, so it is the one the site last issued.
+	CSRF *site.CSRFRule
 }
 
 // SecondFactor asks for a one-time code in a header of the request, for a site that checks one on its calls. The code is made once,
@@ -112,6 +116,9 @@ type Result struct {
 
 	// CodeRefused says that the request carried a one-time code and the site refused it. It is for the caller; it is never serialised.
 	CodeRefused bool `json:"-"`
+
+	// CSRFSent says that a request of the chain carried the site's CSRF token (never the token). It is for the audit log.
+	CSRFSent bool `json:"-"`
 }
 
 // FinalPathOr is where the request ended up, or fallback when it did not move (a path, never a query string).
@@ -316,6 +323,9 @@ func (p *Proxy) prepare(sess *site.Session, r Request) (*prepared, error) {
 	_ = decoded
 	if len(r.Query) > 0 {
 		u.RawQuery = url.Values(r.Query).Encode()
+	}
+	if err := checkCSRFRule(r, sess); err != nil {
+		return nil, err
 	}
 	hdr, err := agentHeaders(r.Headers, sess)
 	if err != nil {
@@ -639,15 +649,29 @@ func (p *Proxy) Do(ctx context.Context, sess *site.Session, r Request) (*Result,
 	if r.SecondFactor != nil {
 		factor = r.SecondFactor
 	}
+	if r.CSRF != nil && r.CSRF.Prime != "" && changes(method) && csrfValue(r.CSRF, st.cookies, u, time.Now()) == "" {
+		p.primeCSRF(ctx, &client, st, r.Base, strings.TrimRight(r.Base.EscapedPath(), "/"), r.CSRF)
+	}
+	csrfSent := false
 	for hop := 0; ; hop++ {
-		resp, err := p.send(ctx, &client, st, method, u, hdr, body)
+		out := hdr
+		if r.CSRF != nil {
+			var sent bool
+			out, sent = st.withCSRF(r.CSRF, hdr, method, u)
+			csrfSent = csrfSent || sent
+		}
+		resp, err := p.send(ctx, &client, st, method, u, out, body)
 		if err != nil {
 			return nil, err
 		}
 		st.apply(resp.Cookies(), u.Hostname(), time.Now())
 		next, nmethod, nbody := p.follow(r, resp, u, origin, method, body)
 		if next == nil {
-			return p.finish(resp, st, u, factor)
+			res, err := p.finish(resp, st, u, factor)
+			if res != nil {
+				res.CSRFSent = csrfSent
+			}
+			return res, err
 		}
 		if hop >= maxRedirects {
 			resp.Body.Close()
@@ -803,4 +827,30 @@ func cutUTF8(s string, max int) string {
 		cut--
 	}
 	return s[:cut]
+}
+
+// checkCSRFRule refuses a rule that cannot be applied, and a header that two things would both write, before anything is sent or any
+// one-time code is made.
+func checkCSRFRule(r Request, sess *site.Session) error {
+	if r.CSRF == nil {
+		return nil
+	}
+	if err := ValidateCSRF(r.CSRF); err != nil {
+		return err
+	}
+	name := strings.ToLower(r.CSRF.Header)
+	if r.SecondFactor != nil && strings.ToLower(r.SecondFactor.Header) == name {
+		return invalid("the CSRF header and the second factor header are the same")
+	}
+	for k := range sess.Headers {
+		if strings.ToLower(k) == name {
+			return invalid("the session already carries the %s header", http.CanonicalHeaderKey(r.CSRF.Header))
+		}
+	}
+	for k := range r.Headers {
+		if strings.ToLower(k) == name {
+			return invalid("the %s header is set by the gateway and cannot be supplied", http.CanonicalHeaderKey(k))
+		}
+	}
+	return nil
 }

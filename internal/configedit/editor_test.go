@@ -440,9 +440,11 @@ func TestValidateBuildsOAuth2ManualSites(t *testing.T) {
 	}
 	// a site that cannot work is refused before it is saved, by the driver's own rules and not only by the file's shape
 	for name, bad := range map[string]string{
-		"a provider with a scheme": "oauth2_manual_sites:\n  - name: outline\n    idp: {host: 'https://accounts.google.com'}\n",
-		"a probe that writes":      "oauth2_manual_sites:\n  - name: outline\n    idp: {host: accounts.google.com}\n    probe: {method: DELETE}\n",
-		"a path with no slash":     "oauth2_manual_sites:\n  - name: outline\n    idp: {host: accounts.google.com}\n    start_path: auth\n",
+		"a provider with a scheme":         "oauth2_manual_sites:\n  - name: outline\n    idp: {host: 'https://accounts.google.com'}\n",
+		"a probe that writes":              "oauth2_manual_sites:\n  - name: outline\n    idp: {host: accounts.google.com}\n    probe: {method: DELETE}\n",
+		"a path with no slash":             "oauth2_manual_sites:\n  - name: outline\n    idp: {host: accounts.google.com}\n    start_path: auth\n",
+		"a csrf header that is the cookie": "oauth2_manual_sites:\n  - name: outline\n    idp: {host: accounts.google.com}\n    csrf: {header: Cookie, cookies: [c]}\n",
+		"a csrf rule with no cookies":      "oauth2_manual_sites:\n  - name: outline\n    idp: {host: accounts.google.com}\n    csrf: {header: x-csrf-token}\n",
 	} {
 		e, err = Open(write(t, bad))
 		if err != nil {
@@ -924,5 +926,37 @@ func TestSetOAuth2ManualSiteMakesTheListInAFileThatHasNone(t *testing.T) {
 	b, _ = e.Bytes()
 	if strings.Contains(string(b), "nonsense") || !strings.Contains(string(b), "name: docs") {
 		t.Errorf("%s", b)
+	}
+}
+
+// The owner's own csrf rule is written as written, and the table's (which securl may correct later) is never copied into the file.
+func TestACSRFRuleIsWrittenOnlyWhenTheOwnerChoseIt(t *testing.T) {
+	e, err := Open(write(t, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.SetOAuth2ManualSite(oauth2manual.Spec{Name: "docs", App: "outline", Provider: "google"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.SetOAuth2ManualSite(oauth2manual.Spec{Name: "wiki", IDP: oauth2manual.IDP{Host: "sso.corp.example"},
+		CSRF: oauth2manual.CSRF{Header: "x-xsrf-token", Cookies: []string{"XSRF-TOKEN"}, Prime: "/app"}}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := e.Bytes()
+	text := string(b)
+	for _, want := range []string{"header: x-xsrf-token", "XSRF-TOKEN", "prime: /app"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the file lacks %q:\n%s", want, text)
+		}
+	}
+	if strings.Count(text, "csrf:") != 1 || strings.Contains(text, "x-csrf-token") || strings.Contains(text, "__Host-csrfToken") {
+		t.Errorf("a value of the table was written into the file:\n%s", text)
+	}
+	e2, err := Open(write(t, text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e2.Validate(); err != nil {
+		t.Errorf("what was written does not validate: %v", err)
 	}
 }

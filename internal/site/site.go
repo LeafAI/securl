@@ -126,6 +126,31 @@ type SecondFactor interface {
 	CodeRefused(status int, body []byte) bool
 }
 
+// CSRFRule says how a site wants a cookie's value copied into a header of the calls that change something (a double-submit check):
+// the header, the cookies the value may be read from (in order of preference: a site that names its cookie by the scheme lists the
+// host-bound one first), and, optionally, a page that makes the site issue the cookie when the session has none.
+type CSRFRule struct {
+	Header  string
+	Cookies []string
+	// Prime is a path under the site that answers a GET with the cookie (a page, never something that writes). It is asked, once, only
+	// for a write that finds no cookie. Empty: nothing is asked, and the request goes as it is.
+	Prime string
+}
+
+// CSRF is implemented by a driver whose site checks that a header of a write holds the value of a cookie it issued, as Outline does
+// (a header named x-csrf-token must equal the __Host-csrfToken cookie). The cookie is in the session and the agent is never shown
+// it, so only securl can make the copy: it reads the value from the jar at the moment each request goes out (the site renews it
+// and clears it when a person signs in or out, so a value saved at login would be stale), puts it in the header the driver named,
+// and takes it out of what the site answers. A request that only reads carries nothing. The header is refused in what an agent
+// supplies, so it cannot be set to anything else.
+//
+// A site that gives the value in a header of its own after login (Archery, Jenkins) puts it in the session's Headers instead.
+//
+// CSRFRule returns nil for a site of this driver that has no rule (a driver that serves many sites, some of which do not check one).
+type CSRF interface {
+	CSRFRule() *CSRFRule
+}
+
 // ReservedFieldNames are what securl's own pages and rounds use, and so what an extra field may not be called.
 var ReservedFieldNames = map[string]bool{
 	"username": true, "password": true, "remember": true, "remember_totp": true, "totp_secret": true, "code": true,
