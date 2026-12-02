@@ -302,3 +302,47 @@ func TestSiteListDescribesAnOAuth2ManualSiteByItsRound(t *testing.T) {
 		t.Errorf("outline is not in the site list: %v", sites)
 	}
 }
+
+// A site that names only the app and the provider is a whole working site in the real server: the sign-in starts at the path the table
+// gives, and the page shows an address at the host the table gives, with no start path, provider host or probe in the configuration.
+// The site's own authorize redirect goes to the provider, whose host the table fixed (accounts.google.com): a site that sends the
+// browser anywhere else is refused before anybody is asked, which the second half of this test holds.
+func TestASiteThatNamesOnlyTheAppAndTheProviderSignsInAtTheTablesHost(t *testing.T) {
+	docs := newDocsSite(t, "accounts.google.com")
+	e, unlockCode := oauthEnv(t, docs, "accounts.google.com", func(c *config.Config) {
+		c.OAuth2ManualSites = []oauth2manual.Spec{{Name: "outline", MatchHost: "127.0.0.1", App: "outline", Provider: "google"}}
+	})
+	out, bad := e.call(t, "session_open", map[string]any{"url": docs.URL, "site": "outline", "max_block_seconds": 1})
+	if bad || out["login_id"] == nil {
+		t.Fatalf("session_open: %v", out)
+	}
+	link, frag := linkOf(t, e.rec.wait(t, 1))
+	if frag.Get("mode") != "oauth_paste" || frag.Get("e") == "" {
+		t.Fatalf("the link: %v", frag)
+	}
+	probe := browsertest.Drive(t, e.dir, browsertest.Fragment(link), "unlock-probe", `{"unlock":"`+unlockCode()+`"}`, "")
+	u, err := url.Parse(probe.AuthorizeShown)
+	if err != nil || u.Host != "accounts.google.com" || u.Path != "/o/oauth2/v2/auth" {
+		t.Fatalf("the page shows %q", probe.AuthorizeShown)
+	}
+	if probe.AuthorizeHost != "accounts.google.com" {
+		t.Errorf("the host line is %q", probe.AuthorizeHost)
+	}
+
+	// a site that sends the browser to another provider than the table's is refused before anybody is asked
+	evil := newDocsSite(t, "accounts.evil.example")
+	e2, _ := oauthEnv(t, evil, "accounts.google.com", func(c *config.Config) {
+		c.OAuth2ManualSites = []oauth2manual.Spec{{Name: "outline", MatchHost: "127.0.0.1", App: "outline", Provider: "google"}}
+	})
+	out, _ = e2.call(t, "session_open", map[string]any{"url": evil.URL, "site": "outline", "max_block_seconds": 5})
+	if out["status"] == "pending" || out["login_id"] != nil {
+		done, _ := e2.call(t, "session_wait", map[string]any{"login_id": out["login_id"], "max_block_seconds": 10})
+		out = done
+	}
+	if out["code"] != "login_rejected" || !strings.Contains(fmt.Sprint(out), "not the configured provider") && !strings.Contains(fmt.Sprint(out), "login rejected") {
+		t.Errorf("a site that sends the browser elsewhere: %v", out)
+	}
+	if n := len(e2.rec.all()); n != 0 {
+		t.Errorf("a person was asked (%d messages) to open an address at a provider that is not the table's", n)
+	}
+}

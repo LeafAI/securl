@@ -1,6 +1,8 @@
 package configedit
 
 import (
+	"github.com/LeafAI/securl/internal/site/oauth2manual"
+	"gopkg.in/yaml.v3"
 	"os"
 	"path/filepath"
 	"strings"
@@ -808,5 +810,119 @@ func TestAZulipChannelThatSaysYesIsWrittenWithoutSayingIt(t *testing.T) {
 	raw, _ := os.ReadFile(p)
 	if strings.Contains(string(raw), "read:") || strings.Contains(string(raw), "send:") {
 		t.Errorf("%s", raw)
+	}
+}
+
+// A site that is signed in to in the person's own browser is written with only what the owner chose (the app and the provider are
+// enough), in place by name, keeping a comment above it, and removed by name.
+func TestOAuth2ManualSitesAreWrittenReplacedAndRemovedKeepingComments(t *testing.T) {
+	p := write(t, "# my config\noauth2_manual_sites:\n  # the wiki\n  - name: docs\n    app: outline\n    provider: google\n")
+	e, err := Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.SetOAuth2ManualSite(oauth2manual.Spec{Name: "docs", MatchHost: "docs.corp.example", App: "outline", Provider: "discord"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.SetOAuth2ManualSite(oauth2manual.Spec{Name: "other", IDP: oauth2manual.IDP{Host: "sso.corp.example"}, StartPath: "/auth/oidc"}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := e.Bytes()
+	text := string(b)
+	for _, want := range []string{"# my config", "# the wiki", "provider: discord", "match_host: docs.corp.example", "name: other", "host: sso.corp.example", "start_path: /auth/oidc"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the file lacks %q:\n%s", want, text)
+		}
+	}
+	if strings.Count(text, "name: docs") != 1 {
+		t.Errorf("the site was written twice instead of replaced:\n%s", text)
+	}
+	if strings.Contains(text, "provider: google") {
+		t.Errorf("the old provider was kept:\n%s", text)
+	}
+	// only what the owner chose is written: nothing the table fills in
+	for _, never := range []string{"accounts.google.com", "/api/auth.info", "callback_path", "expect_status"} {
+		if strings.Contains(text, never) {
+			t.Errorf("the file holds %q, which the table gives and the owner did not choose:\n%s", never, text)
+		}
+	}
+	if !e.RemoveOAuth2ManualSite("docs") || e.RemoveOAuth2ManualSite("docs") {
+		t.Error("remove by name: true once, then false")
+	}
+	b, _ = e.Bytes()
+	if strings.Contains(string(b), "name: docs") || !strings.Contains(string(b), "name: other") {
+		t.Errorf("the wrong site was removed:\n%s", b)
+	}
+	e.RemoveOAuth2ManualSite("other")
+	b, _ = e.Bytes()
+	if strings.Contains(string(b), "oauth2_manual_sites") {
+		t.Errorf("the empty list was left in the file:\n%s", b)
+	}
+}
+
+// Setting a site that is there replaces it where it stands: the same number of entries, in the same order, the one that was there
+// first still first, and the others untouched. A site that is not there is added at the end.
+func TestSetOAuth2ManualSiteReplacesInPlaceAndAddsAtTheEnd(t *testing.T) {
+	p := write(t, "oauth2_manual_sites:\n  - {name: a, app: outline, provider: google}\n  - {name: b, app: outline, provider: google}\n  - {name: c, app: outline, provider: google}\n")
+	e, _ := Open(p)
+	if err := e.SetOAuth2ManualSite(oauth2manual.Spec{Name: "b", App: "outline", Provider: "discord"}); err != nil {
+		t.Fatal(err)
+	}
+	names := func() (out []string, providers map[string]string) {
+		b, _ := e.Bytes()
+		var doc struct {
+			Sites []struct{ Name, Provider string } `yaml:"oauth2_manual_sites"`
+		}
+		if err := yaml.Unmarshal(b, &doc); err != nil {
+			t.Fatal(err)
+		}
+		providers = map[string]string{}
+		for _, s := range doc.Sites {
+			out = append(out, s.Name)
+			providers[s.Name] = s.Provider
+		}
+		return
+	}
+	got, prov := names()
+	if strings.Join(got, ",") != "a,b,c" || prov["b"] != "discord" || prov["a"] != "google" || prov["c"] != "google" {
+		t.Errorf("after replacing b: %v %v", got, prov)
+	}
+	if err := e.SetOAuth2ManualSite(oauth2manual.Spec{Name: "d", App: "outline", Provider: "google"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = names(); strings.Join(got, ",") != "a,b,c,d" {
+		t.Errorf("after adding d: %v", got)
+	}
+	// removing one in the middle keeps the order of the others
+	if !e.RemoveOAuth2ManualSite("b") {
+		t.Fatal("b was not removed")
+	}
+	if got, _ = names(); strings.Join(got, ",") != "a,c,d" {
+		t.Errorf("after removing b: %v", got)
+	}
+}
+
+// A site is written into a file that has no list yet: the list is made and kept, and a second site goes into the same list.
+func TestSetOAuth2ManualSiteMakesTheListInAFileThatHasNone(t *testing.T) {
+	e, _ := Open(write(t, "dingtalk:\n  webhook: https://oapi.dingtalk.com/robot/send?access_token=abc\n"))
+	if err := e.SetOAuth2ManualSite(oauth2manual.Spec{Name: "docs", App: "outline", Provider: "google"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.SetOAuth2ManualSite(oauth2manual.Spec{Name: "wiki", App: "outline", Provider: "discord"}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := e.Bytes()
+	text := string(b)
+	if strings.Count(text, "oauth2_manual_sites:") != 1 || !strings.Contains(text, "name: docs") || !strings.Contains(text, "name: wiki") || !strings.Contains(text, "dingtalk:") {
+		t.Errorf("the list was not made once and kept:\n%s", text)
+	}
+	// and a value in that place that is not a list is replaced by one, not appended to
+	e, _ = Open(write(t, "oauth2_manual_sites: nonsense\n"))
+	if err := e.SetOAuth2ManualSite(oauth2manual.Spec{Name: "docs", App: "outline", Provider: "google"}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = e.Bytes()
+	if strings.Contains(string(b), "nonsense") || !strings.Contains(string(b), "name: docs") {
+		t.Errorf("%s", b)
 	}
 }

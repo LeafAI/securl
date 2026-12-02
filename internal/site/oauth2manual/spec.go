@@ -27,7 +27,11 @@ type Probe struct {
 type Spec struct {
 	Name      string `yaml:"name"`
 	MatchHost string `yaml:"match_host,omitempty"`
-	IDP       IDP    `yaml:"idp"`
+	// App and Provider name what securl knows (see builtin.go): the application and the identity provider it signs in at. They fill in
+	// the start path, the callback path, the provider's host and the probe, for each the owner did not write.
+	App      string `yaml:"app,omitempty"`
+	Provider string `yaml:"provider,omitempty"`
+	IDP      IDP    `yaml:"idp,omitempty"`
 	// StartPath is where the site starts a sign-in: the path that answers with a redirect to the provider (default "/").
 	StartPath string `yaml:"start_path,omitempty"`
 	// CallbackPath is the path the provider sends the browser back to. It defaults to the path of the redirect_uri that the site's own

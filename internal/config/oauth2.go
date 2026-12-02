@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"path"
 	"strings"
+
+	"github.com/LeafAI/securl/internal/site/oauth2manual"
 )
 
 // validateOAuth2Sites checks the oauth2_sites entries. Besides each entry's own rules, the identity provider's host has to
@@ -52,7 +54,13 @@ func (c *Config) validateOAuth2ManualSites() error {
 	for _, s := range c.OAuth2Sites {
 		seen[s.Name] = true
 	}
-	for _, s := range c.OAuth2ManualSites {
+	for _, spec := range c.OAuth2ManualSites {
+		// A site that names an app and a provider is held to what the table fills in: the host that a person will be asked to open is
+		// the table's, so it is the table's host that security.allowed_hosts is checked against, not an empty one.
+		s, err := oauth2manual.Resolve(spec)
+		if err != nil {
+			return err
+		}
 		if err := s.Validate(); err != nil {
 			return err
 		}
