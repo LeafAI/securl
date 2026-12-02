@@ -2,6 +2,7 @@ package oauth2manual
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -74,7 +75,7 @@ func TestWhatTheOwnerWritesBeatsTheTableFieldByField(t *testing.T) {
 func TestASpecWithNoAppAndNoProviderIsLeftAlone(t *testing.T) {
 	in := okSpec()
 	got, err := Resolve(in)
-	if err != nil || got != in {
+	if err != nil || !reflect.DeepEqual(got, in) {
 		t.Errorf("%+v %v", got, err)
 	}
 }

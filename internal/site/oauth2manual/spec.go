@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+
+	"github.com/LeafAI/securl/internal/proxy"
+	"github.com/LeafAI/securl/internal/site"
 )
 
 // IDP names the identity provider the person signs in at. It is the only host the person is ever asked to open, and it comes from
@@ -22,6 +25,17 @@ type Probe struct {
 	ExpectStatus int    `yaml:"expect_status,omitempty"`
 }
 
+// CSRF says how a site wants a copy of one of its cookies in a header of the calls that change something (see site.CSRF). Header is
+// the header's name, Cookies the cookies the value may come from in order of preference, and Prime a page that makes the site issue
+// the cookie when the session has none. A site that checks nothing of the kind leaves all three out.
+type CSRF struct {
+	Header  string   `yaml:"header,omitempty"`
+	Cookies []string `yaml:"cookies,omitempty"`
+	Prime   string   `yaml:"prime,omitempty"`
+}
+
+func (c CSRF) isZero() bool { return c.Header == "" && len(c.Cookies) == 0 && c.Prime == "" }
+
 // Spec describes one site whose login is an OAuth 2.0 authorization-code flow that the person finishes in their own browser, at a
 // provider that securl never gives a password to.
 type Spec struct {
@@ -38,6 +52,8 @@ type Spec struct {
 	// authorize request names, so it only needs to be set to hold the site to a path that the owner knows.
 	CallbackPath string `yaml:"callback_path,omitempty"`
 	Probe        Probe  `yaml:"probe,omitempty"`
+	// CSRF is the header securl puts the site's token in on a write (default: the app's, or none).
+	CSRF CSRF `yaml:"csrf,omitempty"`
 }
 
 // hostName is a bare host: letters, digits, dots, hyphens, and an optional :port.
@@ -74,6 +90,11 @@ func (s Spec) Validate() error {
 	}
 	if s.Probe.ExpectStatus != 0 && (s.Probe.ExpectStatus < 100 || s.Probe.ExpectStatus > 599) {
 		return fmt.Errorf("oauth2_manual_sites %s: probe.expect_status must be an HTTP status (100 to 599)", s.Name)
+	}
+	if !s.CSRF.isZero() {
+		if err := proxy.ValidateCSRF(&site.CSRFRule{Header: s.CSRF.Header, Cookies: s.CSRF.Cookies, Prime: s.CSRF.Prime}); err != nil {
+			return fmt.Errorf("oauth2_manual_sites %s: csrf: %w", s.Name, err)
+		}
 	}
 	return nil
 }

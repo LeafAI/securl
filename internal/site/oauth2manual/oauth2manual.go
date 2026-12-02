@@ -65,6 +65,14 @@ func New(spec Spec) (site.Driver, error) {
 	return &driver{spec: resolved, app: app, filled: filled}, nil
 }
 
+// CSRFRule is the site's rule for the token of a write, or nil for a site that has none.
+func (d *driver) CSRFRule() *site.CSRFRule {
+	if d.spec.CSRF.isZero() {
+		return nil
+	}
+	return &site.CSRFRule{Header: d.spec.CSRF.Header, Cookies: append([]string(nil), d.spec.CSRF.Cookies...), Prime: d.spec.CSRF.Prime}
+}
+
 func (d *driver) Name() string     { return d.spec.Name }
 func (d *driver) NeedsLogin() bool { return true }
 func (d *driver) Match(u *url.URL) bool {
@@ -336,8 +344,9 @@ func (d *driver) presetLines() []string {
 	}
 	out := []string{"the built-in app " + d.app + " is used: values it gave are marked below, and the rest are written in the configuration"}
 	own := map[string]string{"start_path": d.spec.StartPath, "callback_path": d.spec.CallbackPath, "idp.host": d.spec.IDP.Host,
-		"probe.path": d.spec.Probe.Path, "probe.method": d.spec.Probe.Method}
-	for _, k := range []string{"start_path", "callback_path", "idp.host", "probe.path", "probe.method", "probe.expect_status"} {
+		"probe.path": d.spec.Probe.Path, "probe.method": d.spec.Probe.Method,
+		"csrf.header": d.spec.CSRF.Header, "csrf.cookies": strings.Join(d.spec.CSRF.Cookies, ", "), "csrf.prime": d.spec.CSRF.Prime}
+	for _, k := range []string{"start_path", "callback_path", "idp.host", "probe.path", "probe.method", "probe.expect_status", "csrf.header", "csrf.cookies", "csrf.prime"} {
 		if v, ok := d.filled[k]; ok {
 			out = append(out, "  "+k+": "+v+" (from the built-in app)")
 		} else if v := own[k]; v != "" {

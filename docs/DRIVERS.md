@@ -159,6 +159,16 @@ Two things a driver may ask securl for, each by implementing one more interface:
   a site that locks an account after a few wrong ones would lock it, so nothing more is sent with a code until the person approves
   again.
 
+- **`driver.CSRF`** is for a site that checks, on a request that changes something, that a header holds the value of a cookie it issued
+  (a double-submit CSRF token: Outline's `x-csrf-token`, which must equal its `__Host-csrfToken` cookie). The cookie is in the session and
+  an agent is never shown it, so only securl can copy it. The driver returns a `driver.CSRFRule`: the header, the cookies the value may
+  come from (in order of preference), and, optionally, a page that makes the site issue the cookie when the session has none. securl reads
+  the value from the session's cookies **at the moment each request goes out**, because the site renews it and clears it when a person
+  signs in or out; it puts it only on a request that is not a `GET`, `HEAD` or `OPTIONS`, never sends it to another host, scrubs it from
+  what comes back, and an agent cannot send the header itself. The audit log says a request carried a token (`csrf`), never the token.
+  A site that hands the value over in a header of its own after login (Archery, Jenkins) puts it in the session's `Headers` instead and
+  needs none of this. `CSRFRule()` returns `nil` for a site of the driver that has no rule.
+
 ```go-extra
 package admin
 

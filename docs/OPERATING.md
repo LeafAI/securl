@@ -295,9 +295,21 @@ your deployment's own, so give its host. A site written out has no `app`:
         probe: {path: /api/auth.info, method: POST, expect_status: 200}   # how a session is checked (default: GET /, any 2xx)
 
 **What `request` can do with Outline.** securl sends the session cookie, and Outline accepts it for what it calls a read (`auth.info`,
-`documents.info`, `documents.list`, `documents.search` and the like). A write with cookie authentication also needs the CSRF token in
-the `x-csrf-token` header, a copy of the value of the `__Host-csrfToken` cookie, and securl does not add that header, so Outline answers
-a write with a CSRF error. Reading works; writing does not yet.
+`documents.info`, `documents.list`, `documents.search` and the like). A write with cookie authentication also needs a CSRF token: the
+`x-csrf-token` header must hold a copy of the value of the `__Host-csrfToken` cookie (`csrfToken` over http). The value is only in a
+`Set-Cookie` answer, which an agent is never shown, so the agent cannot send it; securl does, for a site that names the app `outline`.
+On each `POST`, `PUT`, `PATCH` or `DELETE` it reads the cookie from the session at that moment (Outline renews it, and clears it when
+you sign in or out), puts it in the header, and scrubs it from the answer. If the session has no such cookie yet it asks `/` once, which
+is where Outline issues it. A `GET` carries none, and an agent cannot send the header. The audit log says a request carried a token
+(`csrf`), never the token. For a site with no built-in app, or one that names its token differently, write the rule yourself:
+
+    oauth2_manual_sites:
+      - name: wiki
+        # ...
+        csrf: {header: x-xsrf-token, cookies: [XSRF-TOKEN], prime: /}   # header, the cookies to read it from (first that applies), a page that issues it
+
+Run `securl doctor -site` to see which values are the built-in app's and which are yours (`csrf.header`, `csrf.cookies`, `csrf.prime`).
+This is checked against Outline's source and a fake; it has not been run against a live Outline.
 
 Run `securl doctor -site https://docs.corp.example` first: for a site that names an app it says which values the built-in app gave and
 which are written by the owner, and then it starts a sign-in, asks nobody and plays no callback, and says whether the

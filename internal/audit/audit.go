@@ -53,6 +53,7 @@ type Event struct {
 	Command      string   `json:"command,omitempty"`       // redis_*: the name of the command (GET, DEL ...), never a key or a value
 	KeyCount     int      `json:"key_count,omitempty"`     // redis_*: how many arguments the command had after its name
 	SecondFactor bool     `json:"second_factor,omitempty"` // request: a one-time code was put on it (never the code)
+	CSRF         bool     `json:"csrf,omitempty"`          // request: the site's CSRF token was put on it (never the token)
 	Topic        string   `json:"topic,omitempty"`         // rocketmq_read: the topic's name in the configuration
 }
 

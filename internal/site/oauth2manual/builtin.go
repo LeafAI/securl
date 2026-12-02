@@ -22,6 +22,8 @@ type appPreset struct {
 	callbackPath func(provider string) string
 	// probe checks a session with a request that can never change anything.
 	probe Probe
+	// csrf is how the application wants the token of a write; the zero value is an application that wants none.
+	csrf CSRF
 	// providers are the identity providers whose host was checked, by the application's own id for them, with that host.
 	providers map[string]string
 }
@@ -32,6 +34,9 @@ var builtin = map[string]appPreset{
 	//   - a sign-in starts at GET /auth/<id> and the provider sends the browser back to /auth/<id>.callback;
 	//   - POST /api/auth.info answers who the session is, and is a read, so it needs no CSRF token (server/middlewares/csrf.ts skips
 	//     the routes a read scope can reach). Every call of Outline's API is a POST;
+	//   - a write made with the session cookie needs x-csrf-token equal to the csrf cookie (server/middlewares/csrf.ts verifyCSRFToken),
+	//     which is __Host-csrfToken on https and csrfToken on http (shared/constants.ts CSRF, server/utils/csrf.ts getCookieName), is not
+	//     HttpOnly, and is issued on any request that is not under /api and is a GET (attachCSRFToken, in server/services/web.ts);
 	//   - google: accounts.google.com, seen on a live Outline (302 to https://accounts.google.com/o/oauth2/v2/auth, a CSRF cookie
 	//     named oauth_csrf, no PKCE);
 	//   - discord: discord.com, written in the source as https://discord.com/api/oauth2/authorize. Not seen on a live site.
@@ -41,6 +46,7 @@ var builtin = map[string]appPreset{
 		startPath:    func(p string) string { return "/auth/" + p },
 		callbackPath: func(p string) string { return "/auth/" + p + ".callback" },
 		probe:        Probe{Path: "/api/auth.info", Method: "POST", ExpectStatus: 200},
+		csrf:         CSRF{Header: "x-csrf-token", Cookies: []string{"__Host-csrfToken", "csrfToken"}, Prime: "/"},
 		providers: map[string]string{
 			"google":  "accounts.google.com",
 			"discord": "discord.com",
@@ -115,6 +121,12 @@ func ResolveReport(s Spec) (Spec, map[string]string, error) {
 	} else if s.IDP.Host == "" {
 		return Spec{}, nil, fmt.Errorf("oauth2_manual_sites %s: %s needs a provider (known: %s) or idp.host", s.Name, s.App, strings.Join(Providers(s.App), ", "))
 	}
+	put("csrf.header", &out.CSRF.Header, app.csrf.Header)
+	if len(out.CSRF.Cookies) == 0 && len(app.csrf.Cookies) > 0 {
+		out.CSRF.Cookies = append([]string(nil), app.csrf.Cookies...)
+		filled["csrf.cookies"] = strings.Join(app.csrf.Cookies, ", ")
+	}
+	put("csrf.prime", &out.CSRF.Prime, app.csrf.Prime)
 	put("probe.path", &out.Probe.Path, app.probe.Path)
 	put("probe.method", &out.Probe.Method, app.probe.Method)
 	if out.Probe.ExpectStatus == 0 {
