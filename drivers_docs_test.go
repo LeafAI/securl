@@ -206,3 +206,40 @@ func TestTheDocumentSaysWhatTheCodeOnEveryRequestDoesAndDoesNot(t *testing.T) {
 		}
 	}
 }
+
+// The document says how several drivers live in one repository, in the words that are true of the code: a package is written after the
+// ".git" that ends the repository, as Go writes it; the repository is fetched once at one revision; each package is linked in; and a
+// directory that is a module of its own, a link or a directory with no Go file is refused.
+func TestTheDocumentSaysHowSeveralDriversLiveInOneRepository(t *testing.T) {
+	doc := strings.ToLower(strings.Join(strings.Fields(strings.ReplaceAll(driversDoc(t), "**", "")), " "))
+	for _, want := range []string{
+		"one repository can hold several drivers", ".git", "ends the repository", "go writes a package path", "fetched once", "one revision",
+		"each package is linked in", "one go.mod at the root of the repository", "a module of its own", "internal", "a link", "no go file", "package@commit",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("the document does not say %q about several drivers in one repository", want)
+		}
+	}
+	// the example layout and the example specs are the ones the build accepts
+	for _, spec := range []string{
+		"gitlab.example.com/group/securl-drivers.git/admin@v1.2.0",
+		"gitlab.example.com/group/securl-drivers.git/grafana@v1.2.0",
+	} {
+		if !strings.Contains(driversDoc(t), spec) {
+			t.Errorf("the document does not show %q", spec)
+		}
+		if _, err := driverbuild.ParseSpec(spec); err != nil {
+			t.Errorf("%q: %v", spec, err)
+		}
+	}
+	// the version line for a package of a repository is the shape the program prints
+	old := mcpserver.ExternalDrivers
+	defer func() { mcpserver.ExternalDrivers = old }()
+	mcpserver.ExternalDrivers = []string{"gitlab.example.com/group/securl-drivers/admin@4b5a6fc17bbd68ba7390b6b944aa1cf43140271e"}
+	if got := versionLine(); !strings.Contains(got, " +drivers[gitlab.example.com/group/securl-drivers/admin@4b5a6fc17bbd] ") {
+		t.Errorf("%q", got)
+	}
+	if !strings.Contains(driversDoc(t), "+drivers[gitlab.example.com/group/securl-drivers/admin@4b5a6fc17bbd") {
+		t.Error("the document shows no version line for a package of a repository")
+	}
+}

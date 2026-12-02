@@ -34,11 +34,12 @@ type Result struct {
 	Drivers []Fetched
 }
 
-// Summary is one line per driver, "module@commit", the form BuiltEnv carries.
+// Summary is one entry per driver, "package@commit" (the import path of the package, and the commit of its repository), the form
+// BuiltEnv carries. Drivers of one repository show the same commit, which is the truth: it is one checkout.
 func (r *Result) Summary() string {
 	parts := make([]string, 0, len(r.Drivers))
 	for _, d := range r.Drivers {
-		parts = append(parts, d.Spec.Module()+"@"+d.Commit)
+		parts = append(parts, d.Spec.Package()+"@"+d.Commit)
 	}
 	return strings.Join(parts, " ")
 }
@@ -70,15 +71,25 @@ func Build(o Options) (*Result, error) {
 	if clone == nil {
 		clone = Spec.CloneURL
 	}
+	// A repository is fetched once, however many of its packages are asked for: they share the checkout, and the one commit.
+	checkouts := map[string]*Fetched{}
 	for i, s := range o.Specs {
-		f, err := Fetch(s, clone(s), filepath.Join(work, fmt.Sprintf("d%d", i)), o.GitEnv)
-		if err != nil {
+		f, ok := checkouts[s.Repo()]
+		if !ok {
+			var err error
+			if f, err = Fetch(s, clone(s), filepath.Join(work, fmt.Sprintf("d%d", i)), o.GitEnv); err != nil {
+				return nil, err
+			}
+			if err := f.CheckModule(); err != nil {
+				return nil, err
+			}
+			checkouts[s.Repo()] = f
+		}
+		pkg := Fetched{Spec: s, Commit: f.Commit, Dir: f.Dir}
+		if err := pkg.CheckPackage(); err != nil {
 			return nil, err
 		}
-		if err := f.CheckModule(); err != nil {
-			return nil, err
-		}
-		res.Drivers = append(res.Drivers, *f)
+		res.Drivers = append(res.Drivers, pkg)
 	}
 	extra := filepath.Join(o.Dir, ExtraFile)
 	if _, err := os.Lstat(extra); err == nil {

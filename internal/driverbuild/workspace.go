@@ -3,6 +3,7 @@ package driverbuild
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -18,6 +19,49 @@ func (f Fetched) CheckModule() error {
 		return fmt.Errorf("driver %s: its go.mod declares another module path than the repository it was fetched from", f.Spec.Module())
 	}
 	return nil
+}
+
+// CheckPackage says whether the package a spec names is a directory of the checkout that Go can build: it is there, it is a real
+// directory (not a link, which could lead out of the repository), nothing on the way to it is a link, and it holds a Go file. A driver
+// that was asked for and was not linked in would be a build that looks as if it had worked, so each of these stops the build.
+func (f Fetched) CheckPackage() error {
+	if f.Spec.Sub == "" {
+		return f.checkGoFiles(f.Dir)
+	}
+	dir := f.Dir
+	for _, part := range strings.Split(f.Spec.Sub, "/") {
+		dir = filepath.Join(dir, part)
+		st, err := os.Lstat(dir)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			return fmt.Errorf("driver %s: the repository has no directory for this package", f.Spec.Package())
+		case err != nil:
+			return fmt.Errorf("driver %s: the package directory cannot be read", f.Spec.Package())
+		case st.Mode()&os.ModeSymlink != 0:
+			return fmt.Errorf("driver %s: the package path goes through a link, which could lead out of the repository", f.Spec.Package())
+		case !st.IsDir():
+			return fmt.Errorf("driver %s: the package path is not a directory", f.Spec.Package())
+		}
+		// A directory with a go.mod of its own is another module, and Go does not look for its packages in the repository's module: the
+		// build would fail late, with a message about something else.
+		if _, err := os.Lstat(filepath.Join(dir, "go.mod")); err == nil {
+			return fmt.Errorf("driver %s: this directory has a go.mod, so it is a module of its own and not a package of the repository's module", f.Spec.Package())
+		}
+	}
+	return f.checkGoFiles(dir)
+}
+
+func (f Fetched) checkGoFiles(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return fmt.Errorf("driver %s: the package directory cannot be read", f.Spec.Package())
+	}
+	for _, e := range entries {
+		if e.Type().IsRegular() && strings.HasSuffix(e.Name(), ".go") && !strings.HasSuffix(e.Name(), "_test.go") {
+			return nil
+		}
+	}
+	return fmt.Errorf("driver %s: the package directory has no Go file", f.Spec.Package())
 }
 
 // plainDir says whether a directory can stand in a go.mod replace line without ending it: absolute, with nothing that a go.mod
@@ -43,8 +87,18 @@ func Modfile(base string, drivers []Fetched) (string, error) {
 	var b strings.Builder
 	b.WriteString(strings.TrimRight(base, "\n"))
 	b.WriteString("\n")
+	done := map[string]string{} // the module, and the directory it was replaced by
 	for _, d := range drivers {
 		m := d.Spec.Module()
+		if dir, ok := done[m]; ok {
+			if dir != d.Dir {
+				// two checkouts of one module (two revisions of it) cannot both be what the module is replaced by: one binary would
+				// hold two copies of it, and which one a package gets would be an accident of the order
+				return "", fmt.Errorf("driver %s: it is asked for at two revisions, and one binary cannot hold two copies of a module", m)
+			}
+			continue // the packages of one repository are one module: it is required and replaced once
+		}
+		done[m] = d.Dir
 		if _, err := ParseSpec(m + "@" + d.Spec.Rev); err != nil {
 			return "", errors.New("a driver's module path is not a plain path")
 		}
@@ -73,13 +127,13 @@ func Source(drivers []Fetched, record string) string {
 		fmt.Fprintf(&b, "\t%q\n\n", record)
 	}
 	for _, d := range drivers {
-		fmt.Fprintf(&b, "\t_ %q\n", d.Spec.Module())
+		fmt.Fprintf(&b, "\t_ %q\n", d.Spec.Package())
 	}
 	b.WriteString(")\n")
 	if record != "" {
 		b.WriteString("\nfunc init() {\n\tmcpserver.ExternalDrivers = []string{\n")
 		for _, d := range drivers {
-			fmt.Fprintf(&b, "\t\t%q,\n", d.Spec.Module()+"@"+d.Commit)
+			fmt.Fprintf(&b, "\t\t%q,\n", d.Spec.Package()+"@"+d.Commit)
 		}
 		b.WriteString("\t}\n}\n")
 	}

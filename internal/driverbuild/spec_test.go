@@ -213,3 +213,115 @@ func TestTheSpecificMistakesAreNamedAsSuch(t *testing.T) {
 		}
 	}
 }
+
+// A package of a repository is written the way Go writes it: the repository, then the directory in it. The repository ends at ".git",
+// which is how Go itself tells where a repository ends when the path alone cannot (a group may hold groups); a path with no ".git" is
+// one repository, as it always was.
+func TestAPackageOfARepositoryIsWrittenAfterDotGitAsGoWritesIt(t *testing.T) {
+	for in, want := range map[string]struct{ path, sub, pkg string }{
+		"gitlab.example.com/group/repo.git/admin@v1.2.0":        {"group/repo", "admin", "gitlab.example.com/group/repo/admin"},
+		"gitlab.example.com/a/b/c/repo.git/admin@v1.2.0":        {"a/b/c/repo", "admin", "gitlab.example.com/a/b/c/repo/admin"},
+		"gitlab.example.com/group/repo.git/tools/admin@v1.2.0":  {"group/repo", "tools/admin", "gitlab.example.com/group/repo/tools/admin"},
+		"git.example.org:2222/group/repo.git/admin@" + goodHash: {"group/repo", "admin", "git.example.org:2222/group/repo/admin"},
+		"gitlab.example.com/group/repo.git@v1.2.0":              {"group/repo", "", "gitlab.example.com/group/repo"},
+		"gitlab.example.com/group/repo@v1.2.0":                  {"group/repo", "", "gitlab.example.com/group/repo"},
+		"gitlab.example.com/group/repo/sub/pkg@v1.0.0":          {"group/repo/sub/pkg", "", "gitlab.example.com/group/repo/sub/pkg"},
+		"gitlab.example.com/group/my.git.repo/admin@v1.0.0":     {"group/my.git.repo/admin", "", "gitlab.example.com/group/my.git.repo/admin"},
+	} {
+		got, err := ParseSpec(in)
+		if err != nil {
+			t.Errorf("%q: %v", in, err)
+			continue
+		}
+		if got.Path != want.path || got.Sub != want.sub || got.Package() != want.pkg {
+			t.Errorf("%q: path %q sub %q package %q; want %q %q %q", in, got.Path, got.Sub, got.Package(), want.path, want.sub, want.pkg)
+		}
+		if got.Module() != got.Host+"/"+got.Path {
+			t.Errorf("%q: the module is the repository's: %q", in, got.Module())
+		}
+	}
+}
+
+// Only a segment that is exactly ".git" ends a repository. A name that holds it (my.git.repo, repo.gitx, .gitignore-like) does not,
+// and a second ".git" cannot end another repository inside the first.
+func TestOnlyASegmentThatEndsInDotGitEndsTheRepository(t *testing.T) {
+	got, err := ParseSpec("gitlab.example.com/g/repo.gitx/admin@v1.0.0")
+	if err != nil || got.Sub != "" || got.Path != "g/repo.gitx/admin" {
+		t.Errorf("repo.gitx is a name: %+v %v", got, err)
+	}
+	if _, err := ParseSpec("gitlab.example.com/g/one.git/two.git/admin@v1.0.0"); err == nil || !strings.Contains(err.Error(), "one repository") {
+		t.Errorf("a second .git: %v", err)
+	}
+}
+
+// What cannot be a package directory is refused for its own reason, before anything is fetched. Go cannot import an internal
+// directory from outside the module, and a vendored or test-data directory is not a package anybody means to build in.
+func TestWhatCannotBeAPackageDirectoryIsRefusedForItsOwnReason(t *testing.T) {
+	for name, tc := range map[string]struct{ in, why string }{
+		"dot dot":             {"gitlab.example.com/g/r.git/../x@v1.0.0", "path"},
+		"dot dot after":       {"gitlab.example.com/g/r.git/a/..@v1.0.0", "path"},
+		"a dot":               {"gitlab.example.com/g/r.git/./a@v1.0.0", "path"},
+		"an empty part":       {"gitlab.example.com/g/r.git//a@v1.0.0", "path"},
+		"a trailing slash":    {"gitlab.example.com/g/r.git/a/@v1.0.0", "path"},
+		"an option":           {"gitlab.example.com/g/r.git/-a@v1.0.0", "path"},
+		"a hidden directory":  {"gitlab.example.com/g/r.git/.hidden@v1.0.0", "path"},
+		"internal":            {"gitlab.example.com/g/r.git/internal/x@v1.0.0", "internal"},
+		"internal at the end": {"gitlab.example.com/g/r.git/x/internal@v1.0.0", "internal"},
+		"vendor":              {"gitlab.example.com/g/r.git/vendor/x@v1.0.0", "vendor"},
+		"testdata":            {"gitlab.example.com/g/r.git/testdata@v1.0.0", "testdata"},
+		"too deep":            {"gitlab.example.com/g/r.git/" + strings.Repeat("a/", 12) + "x@v1.0.0", "deep"},
+		"securl as a package": {"github.com/LeafAI/securl.git/driver@v1.0.0", "securl"},
+		"securl driver pkg":   {"github.com/leafai/SECURL.git/driver@v1.0.0", "securl"},
+	} {
+		_, err := ParseSpec(tc.in)
+		if err == nil {
+			t.Errorf("%s: %q was accepted", name, tc.in)
+			continue
+		}
+		if !strings.Contains(strings.ToLower(err.Error()), tc.why) {
+			t.Errorf("%s: refused, but the reason does not say %q: %v", name, tc.why, err)
+		}
+	}
+}
+
+// A repository is its host and path and its revision, whatever the package: two packages of one repository at one revision are one
+// repository, which is fetched once; the same package twice is a mistake; two revisions of one repository are a mistake too, because
+// one binary would hold two copies of it.
+func TestTwoPackagesOfOneRepositoryAreOneRepositoryAndTheSamePackageTwiceIsAMistake(t *testing.T) {
+	got, err := ParseList("gitlab.example.com/g/r.git/admin@v1.0.0 gitlab.example.com/g/r.git/grafana@v1.0.0 gitlab.example.com/g/r@v1.0.0")
+	if err != nil || len(got) != 3 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if got[0].Repo() != got[1].Repo() || got[0].Repo() != got[2].Repo() {
+		t.Errorf("the repository of each: %q %q %q", got[0].Repo(), got[1].Repo(), got[2].Repo())
+	}
+	if _, err := ParseList("gitlab.example.com/g/r.git/admin@v1.0.0 gitlab.example.com/g/r.git/admin@v1.0.0"); err == nil || !strings.Contains(err.Error(), "twice") {
+		t.Errorf("the same package twice: %v", err)
+	}
+	if _, err := ParseList("gitlab.example.com/g/r.git/admin@v1.0.0 gitlab.example.com/g/r.git/admin/@v1.0.0"); err == nil {
+		t.Error("a trailing slash is a mistake, not a second package")
+	}
+	if _, err := ParseList("gitlab.example.com/g/r.git/admin@v1.0.0 gitlab.example.com/g/r.git/grafana@v2.0.0"); err == nil || !strings.Contains(err.Error(), "revision") {
+		t.Errorf("one repository at two revisions: %v", err)
+	}
+	// the root of a repository and a package of it are two packages of one module, which is allowed
+	if _, err := ParseList("gitlab.example.com/g/r@v1.0.0 gitlab.example.com/g/r.git/admin@v1.0.0"); err != nil {
+		t.Errorf("the root and a package of one repository: %v", err)
+	}
+	// a hash and the tag that names it are two revisions as far as this check can tell, and it does not look them up
+	if _, err := ParseList("gitlab.example.com/g/r.git/a@" + goodHash + " gitlab.example.com/g/r.git/b@v1.0.0"); err == nil {
+		t.Error("a hash and a tag are two revisions to a check that does not look them up")
+	}
+}
+
+func TestTheSpecAsItWasWrittenKeepsDotGitAndThePackage(t *testing.T) {
+	for _, in := range []string{"gitlab.example.com/g/r.git/admin@v1.0.0", "gitlab.example.com/g/r@v1.0.0", "gitlab.example.com/g/r.git/tools/admin@" + goodHash} {
+		s, err := ParseSpec(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.String() != strings.Replace(in, "r.git@", "r@", 1) {
+			t.Errorf("String() = %q for %q", s.String(), in)
+		}
+	}
+}

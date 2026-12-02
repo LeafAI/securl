@@ -30,8 +30,45 @@ securl 0.1.0~git.20261125.8a0801b +drivers[gitlab.example.com/group/repo@4b5a6fc
   `upgrade` and an abbreviated hash are refused. Code that runs inside the process that holds every credential must be the code that
   was looked at, and a name that moves cannot promise that. A tag is followed to the commit it names, and the commit is what is
   reported by `securl version`.
-- Several drivers are separated by a space or a comma. At most 16. The same module twice is an error.
+- Several drivers are separated by a space or a comma. At most 16. The same driver twice is an error.
 - No scheme, no user, no `..`: only letters, digits and `/ . - _ : @`. A port is written `host:2222/path@revision`.
+
+## Several drivers in one repository
+
+One repository can hold several drivers, each in a directory of its own, in one Go module whose `go.mod` is at the root:
+
+```
+securl-drivers/
+├── go.mod            # module gitlab.example.com/group/securl-drivers
+├── admin/            # a driver: package admin
+│   └── admin.go
+└── grafana/          # another driver
+    └── grafana.go
+```
+
+A driver in a directory is written as Go writes a package path, the repository and then the directory in it. The `.git` ends the
+repository: it is how Go itself tells where a repository ends when the path cannot (a group can hold groups), and nothing is looked up
+to decide it, the cut is made from the text.
+
+```sh
+make macos DRIVERS="gitlab.example.com/group/securl-drivers.git/admin@v1.2.0 gitlab.example.com/group/securl-drivers.git/grafana@v1.2.0"
+```
+
+- A spec with no `.git` is one repository and its own package, as it always was: `gitlab.example.com/group/repo@v1.2.0`.
+- The repository is **fetched once**, however many of its drivers are asked for, and at **one revision**: two revisions of one
+  repository are refused, because one binary would hold two copies of it. The commit is the same for all of them, and so is the
+  review.
+- **Each package is linked in**, by its own import path (`gitlab.example.com/group/securl-drivers/admin`). The module is required and
+  replaced once in the module file the build uses.
+- Keep one go.mod at the root of the repository, declaring the repository's path (`gitlab.example.com/group/securl-drivers`). A directory with a go.mod of
+  its own is a module of its own and is refused; so is a directory that is not there, that is a link or has a link on the way to it,
+  or that has no Go file, and a path through `internal`, `vendor` or `testdata`. Each stops the build before your command runs, and
+  says which package.
+- `securl version` shows each package and the commit of its repository, as `package@commit`, the commit shortened:
+
+```
+securl 0.1.0~git.20261125.8a0801b +drivers[gitlab.example.com/group/securl-drivers/admin@4b5a6fc17bbd gitlab.example.com/group/securl-drivers/grafana@4b5a6fc17bbd] go1.26.9 darwin/arm64
+```
 
 ## How it is built
 
@@ -42,7 +79,7 @@ securl 0.1.0~git.20261125.8a0801b +drivers[gitlab.example.com/group/repo@4b5a6fc
    own git configuration. The host's key must already be in your `known_hosts` (the build never learns a host by itself) and it never
    waits for a password. Your ssh agent (`SSH_AUTH_SOCK`) is how you are known; or name a key with `--ssh-key /abs/path` or
    `SECURL_DRIVERS_SSH_KEY`, which is then the only key offered.
-3. Checks that the checkout is the module it was asked for.
+3. Checks that the checkout is the module it was asked for, and that each package asked for is a directory of it that Go can build.
 4. Adds `drivers_extra.go` to the main package, a blank import of each driver and a record of which commits they are, and writes the
    module file the build uses **somewhere else** (`go build -modfile`). **Your `go.mod` and `go.sum` are never touched.**
 5. Runs your build command.
