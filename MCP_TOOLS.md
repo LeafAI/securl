@@ -320,7 +320,11 @@ person's word: `confirm`, `force`, `yes` and the like are refused (`invalid_argu
 A login that is still being opened for one URL is cancelled at once, with no question: nothing is saved yet. Audit events:
 `session_close_requested`, `session_close_confirmed`, `session_close_declined`, `session_close_wrong_word`; they hold names
 and counts, never a session. A session the cache drops by itself (expired, refused by the site) is not asked about: it is
-logged as `session_dropped`. It forgets the local session only; it does not log out on the server.
+logged as `session_dropped`. Closing forgets the local session, and for most sites that is all: it does not log out on the server.
+A site whose driver can end its own session (a Vault token, which stays good for days) is asked to, after the person has confirmed
+and before the session is forgotten; the audit log then has `session_revoked` or `session_revoke_failed` (with `unreachable` or
+`refused`, never what the site said). That call never stops the close: when the token could not be ended, the answer is still
+`closed`, and `not_revoked` names the sessions whose token is still good until it expires, so that nobody believes it was ended.
 
 ## 6. `archery_instances`
 

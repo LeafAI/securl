@@ -362,7 +362,7 @@ The server starts **locked**. Follow this order and do not skip a step.
    - A Vault site (a `vault_sites` entry) is read with `request`: `GET /v1/secret/data/app/name` for a KV v2 secret, `GET /v1/secret/metadata/app?list=true`
      to list. Only the paths the owner listed work, and only reads unless the owner allowed writes; anything else (`auth/`, `sys/`, `identity/`,
      `cubbyhole/`, a path outside the list, a `X-Vault-*` header, `wrap-ttl`) is refused with `invalid_argument` before anything is sent. Do not
-     look for another path or spelling. You are never shown the token. A secret you read is real: do not write it into a file, a message or a
+     look for another path or spelling. You are never shown the token. `session_close` (after the user confirms) also ends the token at Vault; if the answer has `not_revoked`, that token is still good until it expires, so tell the user. A secret you read is real: do not write it into a file, a message or a
      log, and do not paste it into another tool unless the user asked you to.
    - Archery is not reachable with `request` (`request_not_allowed`): use the `archery_*` tools below. Only the owner
      can lift this (`security.allow_archery_requests`); do not look for another way around it.

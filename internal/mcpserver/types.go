@@ -167,12 +167,15 @@ type LogoutInput struct {
 // LogoutOutput is the state of a request to close sessions. Saved sessions are closed only after a person has confirmed on
 // a page; until then the answer is pending and nothing has been closed.
 type LogoutOutput struct {
-	Status     string `json:"status"` // closed | pending
-	Removed    int    `json:"removed"`
-	LoginID    string `json:"login_id,omitempty"` // the close_id to pass to the next call
-	WaitingFor string `json:"waiting_for,omitempty"`
-	ExpiresAt  string `json:"expires_at,omitempty"`
-	NextTool   string `json:"next_tool,omitempty"`
+	Status  string `json:"status"` // closed | pending
+	Removed int    `json:"removed"`
+	// NotRevoked names the sessions that were closed here but whose token could not be ended at the site (it expires on its own). It is
+	// left out when every token that could be ended was.
+	NotRevoked []string `json:"not_revoked,omitempty"`
+	LoginID    string   `json:"login_id,omitempty"` // the close_id to pass to the next call
+	WaitingFor string   `json:"waiting_for,omitempty"`
+	ExpiresAt  string   `json:"expires_at,omitempty"`
+	NextTool   string   `json:"next_tool,omitempty"`
 	LinkHandover
 }
 

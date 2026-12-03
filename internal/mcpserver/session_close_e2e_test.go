@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -34,6 +35,13 @@ type closeEnv struct {
 
 func closeSetup(t *testing.T, tweak func(*config.Config)) *closeEnv {
 	t.Helper()
+	return closeSetupWithClient(t, nil, tweak)
+}
+
+// closeSetupWithClient is closeSetup with the HTTP client the server uses for the sites, for a test whose site is served over TLS with
+// a certificate of its own (httptest.Server.Client); nil keeps the product's client.
+func closeSetupWithClient(t *testing.T, hc *http.Client, tweak func(*config.Config)) *closeEnv {
+	t.Helper()
 	browsertest.Require(t)
 	dir := t.TempDir()
 	if err := web.WriteTo(dir); err != nil {
@@ -54,7 +62,7 @@ func closeSetup(t *testing.T, tweak func(*config.Config)) *closeEnv {
 	}
 	v := testVault(t, cfg)
 	rec := &recorder{}
-	srv, app, err := mcpserver.New(cfg, mcpserver.Options{Notifier: rec, Tunnels: localTunnels{}, Log: func(string, ...any) {}, Vault: v})
+	srv, app, err := mcpserver.New(cfg, mcpserver.Options{Notifier: rec, Tunnels: localTunnels{}, Log: func(string, ...any) {}, Vault: v, HTTP: hc})
 	if err != nil {
 		t.Fatal(err)
 	}

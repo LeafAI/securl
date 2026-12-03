@@ -36,3 +36,21 @@ func (s *Server) SeedDatabaseSession(target string) error {
 	k.cache.Put(dbsite.BaseURL(target), s.openDriver(), &site.Session{Tokens: map[string]string{dbsite.TokenUser: "alice", dbsite.TokenPassword: "SECRET-DB-PASSWORD"}})
 	return nil
 }
+
+// SeedVaultSession is SeedSession for a Vault site: the session holds a token, as a login makes it.
+func (s *Server) SeedVaultSession(rawURL, siteName, token string) error {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return err
+	}
+	d, err := site.Resolve(siteName, u)
+	if err != nil {
+		return err
+	}
+	k, terr := s.gate()
+	if terr != nil {
+		return terr
+	}
+	k.cache.Put(u, d, &site.Session{Headers: map[string]string{"X-Vault-Token": token}})
+	return nil
+}

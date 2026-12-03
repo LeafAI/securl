@@ -15,19 +15,20 @@ import (
 // status codes, the same shape of the login and lookup-self answers, and the token's own value inside the lookup-self body.
 type fakeVault struct {
 	*httptest.Server
-	mu        sync.Mutex
-	users     map[string]string // username -> password
-	tokens    map[string]string // token -> username
-	ttl       int               // lease_duration given at login, seconds
-	mfa       bool              // the login asks for a second step
-	noToken   bool              // the login answers 200 with no client_token
-	status    int               // when non-zero, every call answers this
-	seen      []string          // method + path of every call
-	headers   []http.Header
-	loginAs   string // the user name the last login used, as the path carried it
-	renew     bool
-	serverErr bool
-	emptyTok  bool // 200 with an auth block whose client_token is empty and no MFA
+	mu         sync.Mutex
+	users      map[string]string // username -> password
+	tokens     map[string]string // token -> username
+	ttl        int               // lease_duration given at login, seconds
+	mfa        bool              // the login asks for a second step
+	noToken    bool              // the login answers 200 with no client_token
+	status     int               // when non-zero, every call answers this
+	seen       []string          // method + path of every call
+	headers    []http.Header
+	loginAs    string // the user name the last login used, as the path carried it
+	renew      bool
+	serverErr  bool
+	emptyTok   bool   // 200 with an auth block whose client_token is empty and no MFA
+	redirectTo string // when set, a revoke is answered with a redirect to this address
 }
 
 const (
@@ -62,11 +63,17 @@ func (f *fakeVault) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := r.URL.EscapedPath()
+	if f.redirectTo != "" && path == "/v1/auth/token/revoke-self" {
+		http.Redirect(w, r, f.redirectTo+path, http.StatusTemporaryRedirect)
+		return
+	}
 	switch {
 	case strings.HasPrefix(path, "/v1/auth/") && strings.Contains(path, "/login/"):
 		f.login(w, r, path, b)
 	case path == "/v1/auth/token/lookup-self":
 		f.lookupSelf(w, r)
+	case path == "/v1/auth/token/revoke-self":
+		f.revokeSelf(w, r)
 	default:
 		f.kv(w, r)
 	}
@@ -141,4 +148,19 @@ func (f *fakeVault) calls() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]string(nil), f.seen...)
+}
+
+// revokeSelf is what the real Vault did: 204 and the token is dead; a token it does not know is answered 403, as for any call.
+func (f *fakeVault) revokeSelf(w http.ResponseWriter, r *http.Request) {
+	tok := r.Header.Get("X-Vault-Token")
+	f.mu.Lock()
+	_, ok := f.tokens[tok]
+	delete(f.tokens, tok)
+	f.mu.Unlock()
+	if !ok || r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusForbidden)
+		fmt.Fprint(w, `{"errors":["permission denied"]}`)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

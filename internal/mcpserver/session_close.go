@@ -60,7 +60,10 @@ type closeReq struct {
 	made    time.Time
 	flow    *flow.Flow
 	removed int
-	done    chan struct{} // closed when the sessions were closed or the request ended without closing them
+	// notRevoked are the sites whose session was closed here but whose token could not be ended at the site (it expires on its own). They
+	// are names of sessions, never anything a session holds.
+	notRevoked []string
+	done       chan struct{} // closed when the sessions were closed or the request ended without closing them
 }
 
 // closer asks people to confirm the closing of saved sessions. It has its own flow manager, like the unlocker, so that its
@@ -304,6 +307,7 @@ func (cl *closer) finish(r *closeReq, sc closeScope, res flow.Result) {
 			cl.s.audit.Record(audit.Event{Event: "credential_revoked", Host: key})
 		}
 		r.removed = cl.c.cache.RemoveKeys(r.keys)
+		r.notRevoked = cl.revokeAtTheSites(r.keys)
 		if sc.base != nil {
 			r.removed += cancelPending(cl.c, sc)
 		}
@@ -314,6 +318,50 @@ func (cl *closer) finish(r *closeReq, sc closeScope, res flow.Result) {
 	default:
 		cl.s.audit.Record(audit.Event{Event: "session_close_declined", Result: closeErr(res.Err).Code, Keys: r.keys, Count: len(r.keys)})
 	}
+}
+
+// revokeTimeout bounds the call to a site that is asked to end a session: a person who confirmed a close is not kept waiting for a site
+// that does not answer.
+const revokeTimeout = 10 * time.Second
+
+// revokeAtTheSites asks each site whose driver can end a session to do so, for the sessions that are being closed, before the cache
+// forgets them (the token is in the session). It is best effort and one site never stops another: it returns the names of the sessions
+// whose token could not be ended, which the answer tells the caller and which expire on their own. Only a session the cache really has
+// is asked about, and only through its own driver and the address it was made for.
+func (cl *closer) revokeAtTheSites(keys []string) []string {
+	var failed []string
+	for _, key := range keys {
+		e, ok := cl.c.cache.Peek(key)
+		if !ok || e.Session == nil {
+			continue
+		}
+		rv, can := e.Driver.(site.Revoker)
+		if !can {
+			continue
+		}
+		base, err := url.Parse(e.Base)
+		if err != nil {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), revokeTimeout)
+		err = rv.Revoke(ctx, base, e.Session, cl.s.hc)
+		cancel()
+		if err != nil {
+			cl.s.audit.Record(audit.Event{Event: "session_revoke_failed", Site: e.Driver.Name(), Host: base.Host, Result: revokeReason(err)})
+			failed = append(failed, key)
+			continue
+		}
+		cl.s.audit.Record(audit.Event{Event: "session_revoked", Site: e.Driver.Name(), Host: base.Host})
+	}
+	return failed
+}
+
+// revokeReason says why a revoke failed in a word, never in what the site or the transport said: that may hold an address.
+func revokeReason(err error) string {
+	if errors.Is(err, site.ErrUnreachable) {
+		return "unreachable"
+	}
+	return "refused"
 }
 
 // closeDriver asks the person to type the word. It lets them try again after a wrong one, a few times.
@@ -374,6 +422,14 @@ func closeLabel(keys []string) string {
 		label += fmt.Sprintf(" (+%d more)", rest)
 	}
 	return label
+}
+
+// shownAll names sessions as a person is shown them (see shown), or nothing when there are none.
+func shownAll(keys []string) []string {
+	if len(keys) == 0 {
+		return nil
+	}
+	return sortedNames(keys)
 }
 
 func compactKeys(keys []string) []string {
@@ -490,7 +546,7 @@ func (s *Server) awaitClose(ctx context.Context, mreq *mcp.CallToolRequest, r *c
 			if r.err != nil {
 				return nil, closeErr(r.err)
 			}
-			return LogoutOutput{Status: "closed", Removed: r.removed}, nil
+			return LogoutOutput{Status: "closed", Removed: r.removed, NotRevoked: shownAll(r.notRevoked)}, nil
 		case <-timer.C:
 			return closePending(r, f.Snapshot()), nil
 		case <-tick.C:
