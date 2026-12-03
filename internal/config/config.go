@@ -53,6 +53,9 @@ type Config struct {
 	// RocketMQ lists the RocketMQ clusters an agent may read messages from, by name and by topic. Their keys are typed on a page and
 	// kept in the vault.
 	RocketMQ []RocketMQ `yaml:"rocketmq"`
+	// VaultSites lists the HashiCorp Vault servers (non-production only) an agent may read secrets from, signed in to with a person's LDAP
+	// account. Only the paths the owner lists are reachable.
+	VaultSites []VaultSite `yaml:"vault_sites"`
 	// Telegram lists the bots, and the chats of each, that an agent may send to and read from.
 	Telegram Telegram `yaml:"telegram"`
 	// Zulip lists the Zulip servers, and the channels of each, that an agent may send to and read from, as one bot of each. A bot's
@@ -215,6 +218,9 @@ func (c *Config) Validate() error {
 		return err
 	}
 	if err := c.validateOAuth2ManualSites(); err != nil {
+		return err
+	}
+	if err := c.validateVaultSites(); err != nil {
 		return err
 	}
 	if err := c.Telegram.validate(); err != nil {

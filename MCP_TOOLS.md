@@ -258,6 +258,15 @@ request goes out (the site renews it), puts it in the header the driver named on
 driver named once when the session has no cookie yet, and scrubs the value from what the site answers. The agent cannot send the header
 (`invalid_argument`). A site whose driver names nothing is unchanged. The audit log says a request carried a token (`csrf`), never the token.
 
+**A Vault site (a `vault_sites` entry).** A HashiCorp Vault signed in to with a person's LDAP account. It is the one kind of site that hands secrets
+to an agent on purpose, so the driver judges each request before it is sent, and again at each hop of a followed redirect: the path must be
+under one the owner listed (`allowed_paths`, on segment boundaries), the method must be a read unless the owner allowed writes, and the
+request may carry no `X-Vault-*` header and no `wrap-ttl`, `wrap-format` or `namespace` query parameter. `auth/`, `sys/`, `identity/` and
+`cubbyhole/` are never reachable (`auth/token/create` would return a new token that nothing scrubs); `sys/health` and `auth/token/lookup-self`
+are, read-only. A refusal is `invalid_argument` and nothing is sent; it is recorded in the audit log with the method and the path, never a
+value. The token is in the session's `X-Vault-Token` header and is removed from every answer, including the one `lookup-self` gives, which holds
+the token itself.
+
 Errors: `second_factor_required`, `second_factor_refused`, `vault_locked`/`vault_not_initialized`, `no_session`, `host_not_allowed`, `request_not_allowed` (Archery, see above), `invalid_argument` (the refusals above,
 before anything is sent), `session_expired`, `site_unreachable` (the message never contains the URL or a credential).
 Each call is audited as `request`: method, path (never the query), status, size, host.

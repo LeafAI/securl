@@ -55,12 +55,16 @@ func (s *Server) request(ctx context.Context, _ *mcp.CallToolRequest, in Request
 	if c, ok := driver.(site.CSRF); ok {
 		csrf = c.CSRFRule()
 	}
+	var guard func(method, path string, queryNames, headerNames []string) string
+	if g, ok := driver.(site.RequestGuard); ok {
+		guard = g.GuardRequest
+	}
 	px := &proxy.Proxy{HC: s.grantClient(s.hc, base, sess.ApprovalID), MaxResponseBytes: in.MaxResponseBytes}
 	res, err := px.Do(ctx, sess, proxy.Request{
 		Base: base, Method: in.Method, Path: in.Path, Query: multiValues(in.Query), Headers: in.Headers,
 		JSON: in.JSON, Form: multiValues(in.Form), Text: in.Text, Base64: in.Base64,
 		FollowRedirects: in.FollowRedirects, Timeout: time.Duration(in.TimeoutSeconds) * time.Second,
-		SecondFactor: factor, CSRF: csrf,
+		SecondFactor: factor, CSRF: csrf, Guard: guard,
 	})
 	if err != nil {
 		if sess.ApprovalID != "" {
@@ -69,7 +73,13 @@ func (s *Server) request(ctx context.Context, _ *mcp.CallToolRequest, in Request
 				return nil, classify(remember.ErrApprovalRequired)
 			}
 		}
-		return nil, requestErr(err)
+		terr := requestErr(err)
+		if terr.Code == "invalid_argument" && guard != nil {
+			// A request that a driver's guard refused is the thing an audit is for: who tried to reach what. Only the method and the path
+			// are recorded, as for any request, and never the query or a value.
+			s.audit.Record(audit.Event{Event: "request", Site: siteName, Host: base.Host, Method: in.Method, Path: in.Path, Result: terr.Code})
+		}
+		return nil, terr
 	}
 	if res.NewSession != nil {
 		k.cache.Update(base, res.NewSession)

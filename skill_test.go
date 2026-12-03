@@ -46,7 +46,7 @@ func TestEveryToolTheSkillNamesExists(t *testing.T) {
 	s := readSkill(t)
 	notTools := map[string]bool{
 		"session_expired": true, "vault_locked": true, "vault_not_initialized": true, "site_unreachable": true, "archery_error": true,
-		"site_options": true,
+		"site_options": true, "vault_sites": true,
 	}
 	for _, m := range toolish.FindAllStringSubmatch(s, -1) {
 		if !have[m[1]] && !notTools[m[1]] {
@@ -81,7 +81,7 @@ func TestEverySecurlCommandInTheSkillExists(t *testing.T) {
 		"db":       {"targets": true, "query": true, "exec": true},
 		"archery":  {"instances": true, "groups": true, "query": true, "run-sql": true, "wait": true, "workflow-status": true, "cancel": true},
 	}
-	siteSub := map[string]bool{"add": true, "custom": true, "oauth": true, "list": true, "remove": true}
+	siteSub := map[string]bool{"add": true, "custom": true, "oauth": true, "vault": true, "list": true, "remove": true}
 	totpSub := map[string]bool{"init": true, "code": true, "status": true, "on": true, "off": true}
 	dbSub := map[string]bool{"add": true, "list": true, "remove": true}
 	telegramSub := map[string]bool{"add": true, "list": true, "remove": true}

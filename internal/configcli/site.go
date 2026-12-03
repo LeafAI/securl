@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/LeafAI/securl/internal/config"
 	"github.com/LeafAI/securl/internal/configedit"
 	"github.com/LeafAI/securl/internal/mcpserver"
 	"github.com/LeafAI/securl/internal/site"
@@ -16,7 +17,7 @@ import (
 
 func cmdSite(env Env, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: securl config site add [url] | custom | oauth [url] | list | remove <host|name>")
+		return errors.New("usage: securl config site add [url] | custom | oauth [url] | vault [flags] | list | remove <host|name>")
 	}
 	switch args[0] {
 	case "add":
@@ -25,6 +26,8 @@ func cmdSite(env Env, args []string) error {
 		return siteCustom(env)
 	case "oauth":
 		return siteOAuth(env, args[1:])
+	case "vault":
+		return siteVault(env, args[1:])
 	case "list":
 		return siteList(env)
 	case "remove":
@@ -33,7 +36,7 @@ func cmdSite(env Env, args []string) error {
 		}
 		return siteRemove(env, args[1])
 	}
-	return fmt.Errorf("unknown site command %q (add, custom, oauth, list, remove)", args[0])
+	return fmt.Errorf("unknown site command %q (add, custom, oauth, vault, list, remove)", args[0])
 }
 
 func parseSiteURL(raw string) (*url.URL, error) {
@@ -275,7 +278,10 @@ func siteList(env Env) error {
 	for _, s := range cfg.OAuth2ManualSites {
 		fmt.Fprintf(env.Out, "  %s  %s, matches hosts containing %q\n", s.Name, describeOAuthSite(s), s.MatchHost)
 	}
-	if len(list) == 0 && len(cfg.Sites) == 0 && len(cfg.OAuth2Sites) == 0 && len(cfg.OAuth2ManualSites) == 0 {
+	for _, v := range cfg.VaultSites {
+		fmt.Fprintf(env.Out, "  %s  HashiCorp Vault (%s, LDAP sign-in; an agent may %s under %s), matches the host %q\n", v.Name, v.Environment, vaultAccess(v), strings.Join(v.AllowedPaths, ", "), v.MatchHost)
+	}
+	if len(list) == 0 && len(cfg.Sites) == 0 && len(cfg.OAuth2Sites) == 0 && len(cfg.OAuth2ManualSites) == 0 && len(cfg.VaultSites) == 0 {
 		fmt.Fprintln(env.Out, "  (none; sites whose host name contains the product name, e.g. gitlab.corp.example, work without any setting)")
 	}
 	return nil
@@ -304,6 +310,9 @@ func siteRemove(env Env, what string) error {
 	if ed.RemoveOAuth2ManualSite(host) {
 		removed = true
 	}
+	if ed.RemoveVaultSite(host) {
+		removed = true
+	}
 	for _, k := range []string{"aliases.", "roots."} {
 		if ok, err := ed.Unset(k + host); err != nil {
 			return err
@@ -319,4 +328,11 @@ func siteRemove(env Env, what string) error {
 	}
 	fmt.Fprintf(env.Out, "removed the settings for %s\n", host)
 	return nil
+}
+
+func vaultAccess(v config.VaultSite) string {
+	if v.AllowWrites {
+		return "read and change"
+	}
+	return "read"
 }

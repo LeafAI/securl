@@ -389,7 +389,7 @@ tool carries a title and a generated output schema; results are validated agains
 
 Editing YAML by hand is easy to get wrong, so the CLI does it: `init` (DingTalk and safety), `site add`
 (driver detection, path prefix and the driver's own options), `site custom` (describe any login form by
-answering questions), `site oauth` (a site signed in to at a provider the person opens themselves: the built-in app and provider, or the values written out), `set/get/unset/show/path`. Each driver declares its options (`site.Optioned`), so the
+answering questions), `site oauth` (a site signed in to at a provider the person opens themselves: the built-in app and provider, or the values written out), `site vault` (a HashiCorp Vault signed in to with LDAP, and the paths an agent may reach), `set/get/unset/show/path`. Each driver declares its options (`site.Optioned`), so the
 wizard asks exactly what that driver needs. Every change is parsed strictly (unknown keys are errors), checked
 the way the server will use it, written atomically (0600), and the previous file is kept as `.bak`. Comments
 and key order in the user's file survive. Secrets are asked without echo and masked when displayed.
