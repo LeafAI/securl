@@ -291,8 +291,12 @@ in the list unless you also set `allow_dynamic_credentials: true`.
 The environment is a label that stops a slip of the pen: securl cannot tell whether a host is really production. What an account can do
 in Vault, its policy, is the boundary that holds: give the account only what an agent may read.
 
-Not supported yet: OIDC, userpass, AppRole and MFA logins, and revoking the token when a session is closed (it expires on its own at
-`max_session`).
+When a person confirms closing the session (`session_close`), securl first ends the token at Vault (`auth/token/revoke-self`), so a token
+that was copied stops working at once. If Vault cannot be reached, or refuses, the session is still closed here, the audit log has
+`session_revoke_failed`, and the answer names the session in `not_revoked`: that token is good until `max_session` or Vault's own lease
+ends it. A rejected confirmation ends nothing.
+
+Not supported yet: OIDC, userpass, AppRole and MFA logins.
 
 ### Sites that sign in at a provider you open yourself (`oauth2_manual_sites`)
 

@@ -169,6 +169,12 @@ Two things a driver may ask securl for, each by implementing one more interface:
   A site that hands the value over in a header of its own after login (Archery, Jenkins) puts it in the session's `Headers` instead and
   needs none of this. `CSRFRule()` returns `nil` for a site of the driver that has no rule.
 
+- **`driver.Revoker`** is for a site that keeps a session of its own that a client can end (a token that stays good for days). When a person
+  confirms `session_close`, securl asks the driver to end the session at the site, before the session is forgotten. The driver is given the
+  session it made and only that, must send it to the address it belongs to and nowhere else (no redirect is followed), and must never put the
+  token in the error it returns. It is best effort: an error never stops the close, and the answer names the session in `not_revoked`.
+  Return `nil` for a session with nothing to end, and for a token the site already refuses.
+
 ```go-extra
 package admin
 

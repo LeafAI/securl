@@ -216,6 +216,33 @@ func (d *driver) Probe(ctx context.Context, base *url.URL, s *site.Session, hc *
 	return site.ProbeStatus(d.spec.Name, resp.StatusCode)
 }
 
+// Revoke ends the token at Vault with auth/token/revoke-self, which any token may call on itself. A session with no token has nothing to
+// end. A token that Vault already refuses (403) is as good as revoked, and is not an error. The call does not follow a redirect, so the
+// token goes to the host it came from and to no other, and nothing in the error names the token or the address.
+func (d *driver) Revoke(ctx context.Context, base *url.URL, s *site.Session, hc *http.Client) error {
+	if s == nil || s.Headers[tokenHeader] == "" {
+		return nil
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(base.String(), "/")+"/v1/auth/token/revoke-self", nil)
+	if err != nil {
+		return errors.New("the revoke request could not be built")
+	}
+	req.Header.Set(tokenHeader, s.Headers[tokenHeader])
+	d.namespace(req)
+	resp, err := site.NoRedirect(hc).Do(req)
+	if err != nil {
+		return site.Unreachable(errors.New(redactURL(err)))
+	}
+	site.ReadBody(resp)
+	switch {
+	case resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusOK, resp.StatusCode == http.StatusForbidden:
+		return nil
+	case site.TemporaryStatus(resp.StatusCode):
+		return fmt.Errorf("%w: Vault answered %d, so the token was not revoked", site.ErrUnreachable, resp.StatusCode)
+	}
+	return fmt.Errorf("Vault answered %d, so the token was not revoked", resp.StatusCode)
+}
+
 // GuardRequest is what an agent may send to this site: only paths the owner listed, only reads unless the owner turned writes on, and
 // nothing in a header or a query that makes Vault wrap an answer or act as another namespace.
 func (d *driver) GuardRequest(method, path string, queryNames, headerNames []string) string {

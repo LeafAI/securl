@@ -162,6 +162,17 @@ type RequestGuard interface {
 	GuardRequest(method, path string, queryNames, headerNames []string) (refusal string)
 }
 
+// Revoker is implemented by a driver whose site keeps a session of its own that a client can end (a token that stays good until it
+// expires, for days: a Vault token). When a person confirms closing a session, securl asks the driver to end it at the site, so that
+// closing is not only forgetting: a token that was copied, or that an agent saw in a place it should not have, stops working.
+//
+// It is best effort and never blocks the close: a site that cannot be reached, or that refuses, leaves the session forgotten here and
+// is said so, and the token expires on its own. The driver is given the session it created and only that, sends it to the site it
+// belongs to and nowhere else (it does not follow a redirect), and never puts the token in what it returns as an error.
+type Revoker interface {
+	Revoke(ctx context.Context, base *url.URL, s *Session, hc *http.Client) error
+}
+
 // ReservedFieldNames are what securl's own pages and rounds use, and so what an extra field may not be called.
 var ReservedFieldNames = map[string]bool{
 	"username": true, "password": true, "remember": true, "remember_totp": true, "totp_secret": true, "code": true,
