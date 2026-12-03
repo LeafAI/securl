@@ -35,8 +35,8 @@ func TestEveryToolTheDocumentsNameExists(t *testing.T) {
 		"session_expired": true, "vault_locked": true, "vault_not_initialized": true, // error codes
 		"site_unreachable": true, "archery_error": true, "redis_error": true, // error codes
 		"site_options": true, "archery_ddl_allowed": true, "archery_requests_allowed": true, "vault_sites": true, // configuration keys and policy fields
-		"archery_submit_sql": true,                                                                   // named in order to say it does not exist
-		"session_dropped":    true, "session_close_requested": true, "session_close_confirmed": true, // audit events
+		"archery_submit_sql": true, "session_revoked": true, "session_revoke_failed": true, // named in order to say it does not exist
+		"session_dropped": true, "session_close_requested": true, "session_close_confirmed": true, // audit events
 		"session_close_declined": true, "session_close_wrong_word": true, "session_close_round": true,
 	}
 	for _, f := range documents {

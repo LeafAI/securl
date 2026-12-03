@@ -55,6 +55,8 @@ type (
 	// that checks a double-submit token wants. CSRFRule is what the driver returns: the header, the cookies, and a page that issues one.
 	CSRF     = site.CSRF
 	CSRFRule = site.CSRFRule
+	// Revoker lets securl ask the driver to end its session at the site when a person confirms closing it.
+	Revoker = site.Revoker
 )
 
 // The errors a driver wraps so that securl can tell what went wrong.
