@@ -334,7 +334,10 @@ var builtinInfo = map[string]SiteInfo{
 
 func (s *Server) sites(_ context.Context, _ *mcp.CallToolRequest, _ Empty) (any, *ToolError) {
 	var out SitesOutput
-	oauth, manual := map[string]bool{}, map[string]bool{}
+	oauth, manual, vaults := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for _, v := range s.cfg.VaultSites {
+		vaults[v.Name] = true
+	}
 	for _, o := range s.cfg.OAuth2Sites {
 		oauth[o.Name] = true
 	}
@@ -344,7 +347,9 @@ func (s *Server) sites(_ context.Context, _ *mcp.CallToolRequest, _ Empty) (any,
 	for _, n := range site.Names() {
 		info, ok := builtinInfo[n]
 		info.Name, info.Source = n, "builtin"
-		if manual[n] {
+		if vaults[n] {
+			info = SiteInfo{Name: n, Auth: "bearer", NeedsLogin: true, Rounds: []string{"login"}, Match: "configured match_host", Source: "config"}
+		} else if manual[n] {
 			info = SiteInfo{Name: n, Auth: "cookie", NeedsLogin: true, Rounds: []string{oauth2manual.Mode}, Match: "configured match_host", Source: "config"}
 		} else if oauth[n] {
 			info = SiteInfo{Name: n, Auth: "cookie", NeedsLogin: true, Rounds: []string{"login", "totp?"}, Match: "configured match_host", Source: "config"}

@@ -216,6 +216,7 @@ Use `securl doctor -site <url>` for every site before the first login. It needs 
 | SkyWalking (no login) | `skywalking` | none. |
 | Any site behind an OAuth 2.0 front with GitLab as the identity provider (an AWS ALB `authenticate-oidc` action, oauth2-proxy), e.g. SkyWalking | `oauth2_sites:` entry | `idp.url` (the GitLab address) is required and is the only host a GitLab password is ever sent to. See below. |
 | A site whose sign-in is an OAuth 2.0 authorization-code flow at any provider (Google, GitHub, a company's single sign-on), e.g. Outline | `oauth2_manual_sites:` entry | `idp.host` (the provider's host) is required and is the only host a person is ever asked to open. Needs `security.link_totp`. See below. |
+| HashiCorp Vault, signed in to with a person's LDAP account (dev, test or staging) | `vault_sites:` entry | `allowed_paths` (the mounts an agent may reach) is required, and read-only unless you turn writes on. See below. |
 
 ### Sites behind GitLab sign-in (`oauth2_sites`)
 
@@ -245,6 +246,53 @@ ends the agent gets `session_expired` and a person signs in again.
 
 Host names rarely contain the product name, so add `aliases:` (`es.corp.example: kibana`) and, to limit what the
 agent may target, `security.allowed_hosts`.
+
+### Vault, signed in to with LDAP (`vault_sites`)
+
+An agent can read secrets from a HashiCorp Vault through the `request` tool, signed in with a person's own LDAP account. This is the one
+kind of site that hands secrets to an agent on purpose, so what an agent may ask for is decided by you, in front of Vault's own policy,
+and not by the agent:
+
+    vault_sites:
+      - name: vault-dev
+        match_host: vault.dev.corp.example      # this host only; nothing is recognised by its name
+        environment: dev                        # dev | test | staging (production is refused)
+        allowed_paths: [secret/data/app, secret/metadata/app]   # required; on path boundaries, nothing else is reachable
+        # auth_mount: ldap                      # where the LDAP method is enabled (default ldap)
+        # namespace: team-a                     # Vault Enterprise: securl sends it; an agent cannot choose one
+        # allow_writes: true                    # off by default: an agent can only read (GET, HEAD, OPTIONS)
+        # allow_dynamic_credentials: true       # needed to list an engine that makes a credential on a read (database/creds, aws/creds)
+        # max_session: 8h                       # the most securl keeps a session (default 8h, at most 24h); Vault's own lease may be 32 days
+
+`securl config site vault` asks for the address, the name, the environment and the paths, and writes only what you chose. For a script:
+`securl config site vault --url https://vault.dev.corp.example --name vault-dev --environment dev --paths secret/data/app,secret/metadata/app`
+(`--allow-writes --yes-allow-writes` to let an agent change secrets in those paths).
+
+What happens. A person types the LDAP user name and password on the usual page (saved only if they choose Remember credentials, as for any
+site). securl signs in with `PUT /v1/auth/<mount>/login/<user>`, keeps the token in memory in the session's `X-Vault-Token` header, and
+removes it from every answer, including `auth/token/lookup-self`, which returns the token's own value. The session lasts as long as the
+shorter of Vault's lease for the token and `max_session`. An empty password is never sent (some directories take it for an anonymous
+bind), a wrong one is tried once, and a login that asks for MFA is refused with a clear message (not supported).
+
+What an agent may do, decided before a request is sent (a refused request never reaches Vault, and a followed redirect is judged again at
+each hop):
+
+- only paths under `allowed_paths`, on segment boundaries (`secret/data/app` is not `secret/data/application`), and a path with `..`, `//`
+  or an escape is refused;
+- `auth/`, `sys/`, `identity/` and `cubbyhole/` are **never** reachable, whatever is listed: `auth/token/create` would put a new token in an
+  answer where nothing knows to scrub it. Two read-only exceptions need no entry: `sys/health` and `auth/token/lookup-self`;
+- reads only (`GET`, `HEAD`, `OPTIONS`; list with `?list=true`) unless `allow_writes` is on, and then still only inside the list;
+- no `X-Vault-*` header and no `wrap-ttl`, `wrap-format` or `namespace` query parameter: they make Vault wrap an answer in a token, or act as
+  another namespace.
+
+A secrets engine that makes a new credential on every read (`database/creds`, `aws/creds`, `ssh/creds`, `pki/issue`, `transit`) is refused
+in the list unless you also set `allow_dynamic_credentials: true`.
+
+The environment is a label that stops a slip of the pen: securl cannot tell whether a host is really production. What an account can do
+in Vault, its policy, is the boundary that holds: give the account only what an agent may read.
+
+Not supported yet: OIDC, userpass, AppRole and MFA logins, and revoking the token when a session is closed (it expires on its own at
+`max_session`).
 
 ### Sites that sign in at a provider you open yourself (`oauth2_manual_sites`)
 

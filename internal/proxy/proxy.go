@@ -82,6 +82,11 @@ type Request struct {
 	// CSRF, when set, copies the value of one of the site's cookies into a header of each request that changes something (see
 	// site.CSRF). The value is read from the cookies each request is about to carry, so it is the one the site last issued.
 	CSRF *site.CSRFRule
+
+	// Guard, when set, is asked about the request before it is sent, and about every hop of a redirect that is followed, with the
+	// method, the path, and the names (never the values) of the query parameters and of the headers the agent supplied. It answers with
+	// why not, or "" (see site.RequestGuard). A request it refuses is not sent.
+	Guard func(method, path string, queryNames, headerNames []string) string
 }
 
 // SecondFactor asks for a one-time code in a header of the request, for a site that checks one on its calls. The code is made once,
@@ -625,6 +630,9 @@ func (p *Proxy) Do(ctx context.Context, sess *site.Session, r Request) (*Result,
 	if err != nil {
 		return nil, err
 	}
+	if err := guardRequest(r, pr.method, pr.url); err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithTimeout(ctx, p.timeout(r))
 	defer cancel()
 	client := *p.HC
@@ -676,6 +684,10 @@ func (p *Proxy) Do(ctx context.Context, sess *site.Session, r Request) (*Result,
 		if hop >= maxRedirects {
 			resp.Body.Close()
 			return nil, fmt.Errorf("%w: stopped after %d", ErrTooManyRedirects, maxRedirects)
+		}
+		if err := guardRequest(r, nmethod, next); err != nil {
+			resp.Body.Close()
+			return nil, err
 		}
 		io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 		resp.Body.Close()
@@ -851,6 +863,28 @@ func checkCSRFRule(r Request, sess *site.Session) error {
 		if strings.ToLower(k) == name {
 			return invalid("the %s header is set by the gateway and cannot be supplied", http.CanonicalHeaderKey(k))
 		}
+	}
+	return nil
+}
+
+// guardRequest asks the driver's guard whether a request may be sent. What it hears is the request that is going out: the path as it
+// will be sent, and the names of the query parameters of that address (a redirect's own address may carry some) and of the headers the
+// agent supplied (never the session's or the gateway's), so that a guard can refuse a parameter or a header that changes what the
+// site does. Values are never given.
+func guardRequest(r Request, method string, u *url.URL) error {
+	if r.Guard == nil {
+		return nil
+	}
+	var q []string
+	for k := range u.Query() {
+		q = append(q, k)
+	}
+	h := make([]string, 0, len(r.Headers))
+	for k := range r.Headers {
+		h = append(h, http.CanonicalHeaderKey(k))
+	}
+	if why := r.Guard(method, u.EscapedPath(), q, h); why != "" {
+		return invalid("%s", why)
 	}
 	return nil
 }

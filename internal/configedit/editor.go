@@ -257,6 +257,47 @@ func (e *Editor) RemoveOAuth2ManualSite(name string) bool {
 	return false
 }
 
+// SetVaultSite adds or replaces (by name) a Vault site. Only what the owner chose is written (the mount, the namespace, the switches and the
+// session length are left out when they are the defaults), so that a default can be changed by securl later.
+func (e *Editor) SetVaultSite(v config.VaultSite) error {
+	var node yaml.Node
+	if err := node.Encode(v); err != nil {
+		return fmt.Errorf("encode vault site %s: %w", v.Name, err)
+	}
+	seq := mapGet(e.root, "vault_sites")
+	if seq == nil || seq.Kind != yaml.SequenceNode {
+		seq = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+		mapSet(e.root, "vault_sites", seq)
+	}
+	for i, c := range seq.Content {
+		if m := mapGet(c, "name"); m != nil && m.Value == v.Name {
+			node.HeadComment = c.HeadComment
+			seq.Content[i] = &node
+			return nil
+		}
+	}
+	seq.Content = append(seq.Content, &node)
+	return nil
+}
+
+// RemoveVaultSite deletes a Vault site by name.
+func (e *Editor) RemoveVaultSite(name string) bool {
+	seq := mapGet(e.root, "vault_sites")
+	if seq == nil {
+		return false
+	}
+	for i, c := range seq.Content {
+		if m := mapGet(c, "name"); m != nil && m.Value == name {
+			seq.Content = append(seq.Content[:i], seq.Content[i+1:]...)
+			if len(seq.Content) == 0 {
+				mapDelete(e.root, "vault_sites")
+			}
+			return true
+		}
+	}
+	return false
+}
+
 // databaseEntry is how a database target is written to the file: only what the owner chose, so that the defaults stay
 // the program's to change, and in an order a person reads top to bottom.
 type databaseEntry struct {

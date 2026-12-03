@@ -960,3 +960,64 @@ func TestACSRFRuleIsWrittenOnlyWhenTheOwnerChoseIt(t *testing.T) {
 		t.Errorf("what was written does not validate: %v", err)
 	}
 }
+
+func TestAVaultSiteIsWrittenReplacedAndRemovedKeepingCommentsAndOnlyWhatWasChosen(t *testing.T) {
+	p := write(t, "# my config\nvault_sites:\n  # the dev vault\n  - name: vault-dev\n    match_host: old.example\n    environment: dev\n    allowed_paths: [secret/data/old]\n")
+	e, err := Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.SetVaultSite(config.VaultSite{Name: "vault-dev", MatchHost: "vault.dev.corp.example", Environment: "dev", AllowedPaths: []string{"secret/data/app", "secret/metadata/app"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.SetVaultSite(config.VaultSite{Name: "vault-test", MatchHost: "vault.test.corp.example", Environment: "test", AllowedPaths: []string{"kv/data/x"},
+		AllowWrites: true, AuthMount: "corp-ldap", Namespace: "team-a"}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := e.Bytes()
+	text := string(b)
+	for _, want := range []string{"# my config", "# the dev vault", "match_host: vault.dev.corp.example", "name: vault-test", "allow_writes: true", "auth_mount: corp-ldap", "namespace: team-a"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the file lacks %q:\n%s", want, text)
+		}
+	}
+	if strings.Count(text, "name: vault-dev") != 1 || strings.Contains(text, "old.example") || strings.Contains(text, "secret/data/old") {
+		t.Errorf("the site was written twice instead of replaced:\n%s", text)
+	}
+	// only what was chosen: the defaults are the program's
+	if strings.Count(text, "allow_writes") != 1 || strings.Count(text, "auth_mount") != 1 || strings.Contains(text, "max_session") || strings.Contains(text, "allow_dynamic") {
+		t.Errorf("a default was written into the file:\n%s", text)
+	}
+	if err := e.Validate(); err != nil {
+		t.Errorf("what was written does not validate: %v", err)
+	}
+	if !e.RemoveVaultSite("vault-dev") || e.RemoveVaultSite("vault-dev") {
+		t.Error("remove by name: true once, then false")
+	}
+	b, _ = e.Bytes()
+	if strings.Contains(string(b), "name: vault-dev") || !strings.Contains(string(b), "name: vault-test") {
+		t.Errorf("the wrong site was removed:\n%s", b)
+	}
+	e.RemoveVaultSite("vault-test")
+	b, _ = e.Bytes()
+	if strings.Contains(string(b), "vault_sites") {
+		t.Errorf("the empty list was left in the file:\n%s", b)
+	}
+}
+
+func TestValidateRefusesAVaultSiteThatCouldNeverWork(t *testing.T) {
+	for name, bad := range map[string]string{
+		"a production vault": "vault_sites:\n  - {name: v, match_host: v.example, environment: prod, allowed_paths: [secret/data/x]}\n",
+		"no list":            "vault_sites:\n  - {name: v, match_host: v.example, environment: dev}\n",
+		"sys in the list":    "vault_sites:\n  - {name: v, match_host: v.example, environment: dev, allowed_paths: [sys/mounts]}\n",
+		"a star":             "vault_sites:\n  - {name: v, match_host: v.example, environment: dev, allowed_paths: ['*']}\n",
+	} {
+		e, err := Open(write(t, bad))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.Validate(); err == nil {
+			t.Errorf("%s: must be refused before saving", name)
+		}
+	}
+}

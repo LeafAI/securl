@@ -151,6 +151,17 @@ type CSRF interface {
 	CSRFRule() *CSRFRule
 }
 
+// RequestGuard is implemented by a driver whose site hands out things that an agent must not be able to ask for freely (the secrets of a
+// vault), so that what a request may be is decided before it is sent and not left to the site's own permissions alone. securl asks it
+// about each request, and again about every hop of a redirect that is followed: a site that redirects a path it does not like to another
+// one must not be a way past the guard.
+//
+// The driver sees the method, the path as it will be sent, and the names (never the values) of the query parameters and headers. It
+// answers with why not, in words that name no secret, or "" to let the request go. A request that is refused is never sent.
+type RequestGuard interface {
+	GuardRequest(method, path string, queryNames, headerNames []string) (refusal string)
+}
+
 // ReservedFieldNames are what securl's own pages and rounds use, and so what an extra field may not be called.
 var ReservedFieldNames = map[string]bool{
 	"username": true, "password": true, "remember": true, "remember_totp": true, "totp_secret": true, "code": true,

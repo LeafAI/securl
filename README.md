@@ -441,6 +441,7 @@ securl config init                 # DingTalk robot + safety settings, with a te
 securl config site add https://gitlab.corp.example   # detects the driver, asks that driver's own questions
 securl config site custom          # any other website: answer questions, no YAML
 securl config site oauth https://docs.corp.example   # a site you sign in to at a provider in your own browser (Outline with Google): answer questions, no YAML
+securl config site vault           # a HashiCorp Vault (dev, test, staging) signed in to with LDAP: which paths an agent may read; answer questions, no YAML
 securl config db add               # a PostgreSQL / MySQL database (dev, test, staging): answer questions, no YAML
 securl config db list              # what is configured; `db remove <name>` forgets one
 securl config set                  # list every setting; `set <key> <value>`, `get`, `unset`, `show`

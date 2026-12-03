@@ -272,6 +272,10 @@ securl doctor                          # everything should be [ok]; the vault sh
   asks the application and the provider, and needs `security.link_totp` on. For Outline `request` reads and writes with the session cookie: on a
   `POST`, `PUT`, `PATCH` or `DELETE` securl adds the CSRF token header itself (copied from the site's cookie, which you are never shown), so never
   look for the token and never send `x-csrf-token` (it is refused).
+- A HashiCorp Vault in dev, test or staging, signed in to with LDAP (a `vault_sites` entry): `securl config site vault` asks for the address, the
+  environment and the paths an agent may reach; for a script use `--url --name --environment --paths` (`--allow-writes --yes-allow-writes` only
+  if the user wants an agent to change secrets). It is read-only unless that is on. A person types their LDAP account on the page; never ask
+  for it and never put it in a file or a command.
 - **List the databases of every target.** Without a list of databases, any database name an agent gives is tried: the account
   decides what it can reach. With a list, any other name is refused (`database_not_allowed`) before a connection is made.
   `securl config db add` asks for them.
@@ -355,6 +359,11 @@ The server starts **locked**. Follow this order and do not skip a step.
    - Big answers are cut at `max_response_bytes` (default 262144, at most 1048576); `truncated` and `total_bytes` say so.
      Ask for less (`per_page`, `fields`, a narrower path) instead of raising the limit.
    - `redactions` counts the secret values removed from the answer. Treat any `[REDACTED]` as intended.
+   - A Vault site (a `vault_sites` entry) is read with `request`: `GET /v1/secret/data/app/name` for a KV v2 secret, `GET /v1/secret/metadata/app?list=true`
+     to list. Only the paths the owner listed work, and only reads unless the owner allowed writes; anything else (`auth/`, `sys/`, `identity/`,
+     `cubbyhole/`, a path outside the list, a `X-Vault-*` header, `wrap-ttl`) is refused with `invalid_argument` before anything is sent. Do not
+     look for another path or spelling. You are never shown the token. A secret you read is real: do not write it into a file, a message or a
+     log, and do not paste it into another tool unless the user asked you to.
    - Archery is not reachable with `request` (`request_not_allowed`): use the `archery_*` tools below. Only the owner
      can lift this (`security.allow_archery_requests`); do not look for another way around it.
 6. A site that needs no login (SkyWalking) works with `request` directly; `session_open` just confirms `auth: none`. A site that
