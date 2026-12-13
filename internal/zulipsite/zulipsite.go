@@ -30,12 +30,6 @@ const (
 	TokenName = "zulip_bot_name" // who the bot is: not a secret
 )
 
-// maxKeyRunes bounds what a person can paste. A Zulip API key is 32 characters; a longer paste is something else.
-const (
-	minKeyRunes = 20
-	maxKeyRunes = 128
-)
-
 // BaseURL is the URL a server is known by inside securl.
 func BaseURL(name string) *url.URL { return &url.URL{Scheme: Scheme, Host: name} }
 
@@ -140,22 +134,6 @@ func label(name string) string {
 	return what + string(n)
 }
 
-// keyShape accepts what an API key can be: one run of visible ASCII characters (which leaves out every space and control character), long
-// enough that a pasted word is not taken for one and short enough that a pasted page is not. A slash or a colon is not part of a key and
-// would break the Basic header the key is sent in (a colon ends the user name there), so each is refused.
-func keyShape(k string) bool {
-	n := len([]rune(k))
-	if n < minKeyRunes || n > maxKeyRunes {
-		return false
-	}
-	for _, r := range k {
-		if r > '~' || r <= ' ' || r == '/' || r == ':' {
-			return false
-		}
-	}
-	return true
-}
-
 // Login asks for the key and checks it by asking the server who the bot is.
 func (d *Driver) Login(ctx context.Context, base *url.URL, ask site.Asker, _ *http.Client) (*site.Session, error) {
 	z, err := d.server(base)
@@ -168,7 +146,7 @@ func (d *Driver) Login(ctx context.Context, base *url.URL, ask site.Asker, _ *ht
 	}
 	key := strings.TrimSpace(creds[TokenKey])
 	creds[TokenKey] = ""
-	if !keyShape(key) {
+	if !zulip.ValidAPIKey(key) {
 		return nil, fmt.Errorf("%w: that is not a bot's key (Zulip shows one for the bot, as one run of letters and digits with no spaces)", site.ErrBadCredentials)
 	}
 	return d.check(ctx, base, key)

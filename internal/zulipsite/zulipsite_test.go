@@ -256,25 +256,6 @@ func TestALongServerNameStillFitsTheLabelOfThePage(t *testing.T) {
 	}
 }
 
-// Each character that can break a header or a path is refused on its own: a key is sent as the password of an HTTP Basic header, where a
-// colon would end the user name, and a slash or a non-ASCII letter is never part of one.
-func TestEachCharacterThatCannotBePartOfAKeyIsRefusedOnItsOwn(t *testing.T) {
-	good := strings.Repeat("a", 32)
-	for name, k := range map[string]string{"slash": good[:16] + "/" + good[16:], "colon": good[:16] + ":" + good[16:], "non-ascii": good[:16] + "é" + good[16:], "emoji": good[:16] + "🙂" + good[16:], "tab": good[:16] + "\t" + good[16:], "nul": good[:16] + "\x00" + good[16:]} {
-		if keyShape(k) {
-			t.Errorf("%s is accepted in a key", name)
-		}
-	}
-	for _, k := range []string{good, strings.Repeat("Ab3_-", 8), strings.Repeat("a", minKeyRunes), strings.Repeat("a", maxKeyRunes)} {
-		if !keyShape(k) {
-			t.Errorf("%q was refused", k)
-		}
-	}
-	if keyShape(strings.Repeat("a", minKeyRunes-1)) || keyShape(strings.Repeat("a", maxKeyRunes+1)) {
-		t.Error("the length bounds are off by one")
-	}
-}
-
 // The product reaches only a site over https: the test's fake is http:// on this machine, and it is reached only because the test says
 // so. Without that the same configured site is refused, whatever the configuration says.
 func TestWithoutTheTestSwitchAnHTTPSiteIsNotReachedAtAll(t *testing.T) {

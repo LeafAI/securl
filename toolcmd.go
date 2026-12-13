@@ -48,7 +48,7 @@ func runTool(args []string) int {
 func runUnlock(args []string) int {
 	for _, a := range args {
 		if a == "-h" || a == "--help" || a == "-help" {
-			fmt.Println("usage: securl unlock [-config file]\n\nAsk the person to open the vault of the running daemon, and wait for them. The daemon sends a link (to DingTalk, or to this\nterminal with security.link_via_agent); the passphrase is typed on its page, never here. Exit 0 when the vault is open,\n3 when there is no daemon, 4 when nobody answered in time.")
+			fmt.Println("usage: securl unlock [-config file]\n\nAsk the person to open the vault of the running daemon, and wait for them. The daemon sends a link (to DingTalk or Zulip, or to this\nterminal with security.link_via_agent); the passphrase is typed on its page, never here. Exit 0 when the vault is open,\n3 when there is no daemon, 4 when nobody answered in time.")
 			return 0
 		}
 	}

@@ -52,7 +52,7 @@ See README, "From the command line".
 take minutes. So every blocking tool:
 - waits at most `max_block_seconds` (default 50, config `mcp.max_block_seconds`, 1-600);
 - sends MCP `notifications/progress` every 5 s while waiting (resets client timeouts that honour it) and
-  `notifications/message` for milestones ("DingTalk sent", "waiting for TOTP", "waiting for approval");
+  `notifications/message` for milestones ("protected link sent", "waiting for TOTP", "waiting for approval");
 - if still unfinished, returns a **pending** result (not an error) containing an id (`login_id` /
   `workflow_id`) and `next_tool`; the agent calls `session_wait` / `vault_unlock` / `archery_wait` with that id.
   Waiting never restarts the flow and never re-notifies the human.
@@ -70,7 +70,7 @@ Codes: `invalid_argument`, `unsupported_site`, `human_timeout` (nobody completed
 `user_rejected` (the human pressed Reject on the page; `message` carries their optional reason, not retryable),
 `rate_limited` (too many requests to people, or the site was just rejected; `retryable`, carries a hint not to loop),
 `bad_credentials`, `login_rejected` (site refused, e.g. account locked / captcha), `tunnel_unavailable`,
-`notify_failed` (DingTalk, or no webhook and `link_via_agent` off), `site_unreachable`, `ddl_disabled`, `sql_check_failed`, `archery_error`,
+`notify_failed` (Zulip or DingTalk refused delivery, or no bot and `link_via_agent` off), `site_unreachable`, `ddl_disabled`, `sql_check_failed`, `archery_error`,
 `workflow_not_found`, `unknown_target`, `target_read_only`, `not_read_only`, `command_not_allowed`, `not_a_write`, `topic_not_allowed`, `topic_not_found`, `permission_denied`, `consumer_group_missing`, `reply_too_large`, `command_timeout`, `database_not_allowed`, `too_many_rows`, `statement_timeout`, `sql_error`, `session_expired` (a cached session was rejected by the site; call `session_open` with `force_refresh`), `internal`.
 
 **Output schemas and titles.** Every tool advertises a human-readable `title` and an `outputSchema` (generated
@@ -84,7 +84,7 @@ pending answer; no field is `required`, because one result type serves both. A t
 |---|---|
 | `securl://sites` | same as `site_list` |
 | `securl://sessions` | same as `session_list` |
-| `securl://policy` | `link_via_agent` (the link goes to the agent, not DingTalk), `allowed_hosts`, `local_addresses_allowed`, `max_block_seconds`, `limits` (per site / total / window / reject cool-down), `archery_ddl_allowed`, `archery_requests_allowed`, `database_targets` (name, environment, mode, allow_ddl; never a host), `audit_enabled`, `human_step_ttl_seconds`, `link_unlock_required`, `sealing_code_required` (which TOTP factors the person is asked for; never a secret or a code) |
+| `securl://policy` | `link_via_agent` (the agent receives the link directly), `allowed_hosts`, `local_addresses_allowed`, `max_block_seconds`, `limits` (per site / total / window / reject cool-down), `archery_ddl_allowed`, `archery_requests_allowed`, `database_targets` (name, environment, mode, allow_ddl; never a host), `audit_enabled`, `human_step_ttl_seconds`, `link_unlock_required`, `sealing_code_required` (which TOTP factors the person is asked for; never a secret or a code) |
 
 **Server instructions.** At connect time the server tells the model how to use the tools: open the vault with `vault_unlock` when it is locked, call `session_open`, on
 `pending` call `session_wait` (never `session_open` again), what to do for each error code, treat cookies as secrets.
@@ -106,7 +106,7 @@ Input: `{}`. Output: no secrets, ever. Needs no unlock.
 ## 0b. `vault_unlock`
 
 Ask the user to open the vault. Every tool that touches a site or a credential answers `vault_locked` until it is open.
-The person receives a DingTalk link, compares the key code, and types the vault passphrase on that page; it is sealed in
+The person receives a protected link, compares the key code, and types the vault passphrase on that page; it is sealed in
 the browser with the round's one-shot password before it leaves. **No tool takes a passphrase**: an extra argument is
 refused (`invalid_argument`), so a prompt-injected agent cannot be made to pass one through.
 
@@ -118,7 +118,7 @@ Output
 { "status":"unlocked" }                                               // the person typed the right passphrase
 { "status":"pending", "login_id":"lg_...", "waiting_for":"vault passphrase",
   "expires_at":"...", "next_tool":"vault_unlock" }                    // call again with unlock_id = login_id
-// with security.link_via_agent and no webhook, a pending answer also has "link", "key_code" and "instruction" (see session_open)
+// with security.link_via_agent and no delivery bot, a pending answer also has "link", "key_code" and "instruction" (see session_open)
 ```
 A call without `unlock_id` while a link is out joins that unlock instead of sending a second link. Errors:
 `vault_not_initialized` (run `securl vault init`), `rate_limited` (wrong passphrases are slowed: 3 free attempts, then
@@ -128,7 +128,7 @@ right but the server could not open: a TOTP factor is on and its secret is missi
 
 ## 1. `session_open`
 
-Open a session on a website. May ask the human (DingTalk) for one or more rounds (e.g. the `login` step, then `totp`).
+Open a session on a website. May ask the human (DingTalk or Zulip) for one or more rounds (e.g. the `login` step, then `totp`).
 The agent never sees the password. Enrolled websites ask for a `daily_approval` or `shared_approval` round and renew sessions during the fixed authorization grant (security.credential_authorization_ttl, default 24h). Enrollment takes place on the existing protected web page: the human selects Remember credentials to save the password, and separately selects Remember TOTP (optional) if they want to save the upstream TOTP setup secret. Both choices default off. Password-only accounts do not need a seed. CAPTCHA and one-time codes without an enrolled seed require fresh human input and are never saved. Credentials are saved only after a successful login, which starts the first grant. The agent never supplies credentials.
 Use `manage_credentials: true` for shared login and per-site TOTP updates. Only the person on the protected page
 can name or link a login. Other sites require fresh approval after a shared password change.
@@ -138,7 +138,7 @@ Input
 { "type":"object", "required":["url"], "additionalProperties":false, "properties":{
   "url":   {"type":"string","format":"uri","description":"Any URL on the site; scheme+host(+port) identify the site."},
   "site":  {"type":"string","description":"Driver name (see site_list). Auto-detected from the URL when omitted."},
-  "reason":{"type":"string","maxLength":200,"description":"Why the agent needs access; shown to the human in DingTalk."},
+  "reason":{"type":"string","maxLength":200,"description":"Why the agent needs access; shown to the human in the link message."},
   "force_refresh":{"type":"boolean","default":false,"description":"Skip the cached session and log in again."},
   "manage_credentials":{"type":"boolean","default":false,"description":"Open the verified website credential-management page, even during a valid grant."},
   "wait":  {"type":"boolean","default":true,"description":"false: return `pending` immediately after notifying the human."},
@@ -166,17 +166,21 @@ Output (`oneOf` by `status`)
 This is collected from the serving securl process (the daemon for CLI calls), not from input, the destination site or
 the agent client's identity. Strings are normalized and limited to 128 characters; unavailable host/account values are
 `unknown` with a diagnostic warning. It contains no IP discovery, credential, environment dump, path or machine ID.
-The origin is returned for both delivery routes, including pending results before a link is ready; it does not expose
-a DingTalk-only link. Successful/cached results do not acquire this pending-only field. The agent-delivery `instruction`
+The origin is returned for all delivery routes, including pending results before a link is ready; it does not expose
+a bot-delivered link. Successful/cached results do not acquire this pending-only field. The agent-delivery `instruction`
 requires showing the origin with the link and key code. It is descriptive metadata, not authenticated host identity.
 
-**When the link goes to the agent.** With no DingTalk webhook configured and `security.link_via_agent: true`, a `pending`
+**Zulip DMs.** When the owner configures `zulip_links:`, securl sends each protected link to one fixed
+Zulip user. This takes precedence over DingTalk and agent delivery. The agent cannot read the DM via
+`zulip_read`, choose a recipient, or retrieve a failed delivery. Audit rounds say `delivery: "zulip"`.
+
+**When the link goes to the agent.** With no delivery bot configured and `security.link_via_agent: true`, a `pending`
 answer carries the link of the page (`link`), the code the page shows (`key_code`) and a written `instruction`, and
-nothing is sent to DingTalk. The agent shows the link to the user as it is; the user opens it, compares the key code and types
+no bot sends a message. The agent shows the link to the user as it is; the user opens it, compares the key code and types
 the credential there. The call returns as soon as a link exists (a new link for each round, and a replacement if the
 tunnel is replaced); a later `session_wait` that has nothing new blocks up to `max_block_seconds` and answers `pending` with the
 same link, so an agent that lost it can show it again. The link is in no answer once the person has answered, and never in
-the audit log (a `human_round` event says `delivery: "agent"`). A configured webhook always wins: with one, nothing changes.
+the audit log (a `human_round` event says `delivery: "agent"`). A configured link bot always wins.
 `securl://policy` shows `link_via_agent`. What this gives up is in `docs/OPERATING.md`.
 **No result carries a credential, for any site.** The result says that a session exists, for which site, how the site
 authenticates (`auth`) and until when. The cookies, tokens and headers stay in the vault; the `request` tool (and the
@@ -314,7 +318,7 @@ one of `url` and `all`. Output: `{ "status": "closed" | "pending", "removed": in
 
 For enrolled websites, confirmed closing revokes the grant but retains the stored credential. The scope also includes active grants without a cached session. For other sites closing forgets what a person typed, and a database account is a password nobody can give back, so **nothing is closed until
 a person has confirmed it**. The call computes the saved sessions in scope, and if there are none it answers
-`{"status":"closed","removed":0}` and bothers nobody. Otherwise the person gets the usual link (DingTalk, or the answer with
+`{"status":"closed","removed":0}` and bothers nobody. Otherwise the person gets the usual link (Zulip, DingTalk, or the answer with
 `security.link_via_agent`) to a page that names every session that goes (`db://target` for a database, where the message
 says the account is lost) and asks them to type `DELETE`. Until then the answer is `pending` with a `login_id`: call again
 with it as `close_id`, and the same `url` or `all` (an id made for one scope is refused for another). Three wrong words end
@@ -447,7 +451,7 @@ For PostgreSQL and MySQL databases that are **not production**. The owner lists 
 databases are refused when the configuration is loaded (`environment` must be `dev`, `test` or `staging`): they stay on
 Archery, where a person approves each change.
 
-The account is typed once by a person: `session_open` with `url: "db://<target>"` sends the usual DingTalk link, the page
+The account is typed once by a person: `session_open` with `url: "db://<target>"` sends the usual protected link, the page
 asks for a username and a password, and securl checks them by connecting. The pair is kept in the vault like any other
 session; `session_close` with the same URL forgets it (after a person has confirmed, as for every session). The agent never sees the **password**: it appears in no answer, no
 error, no audit line and no message, and an answer that echoes it (a query of `current_setting`, a table that holds it)
@@ -497,7 +501,7 @@ with `securl config telegram add`). The agent names a bot and a chat; it **never
 proxy or a parse mode**: an argument that is not in the schema is refused (`invalid_argument`), not ignored. A bot that is in many
 chats can therefore be used only in the ones written down.
 
-The bot's token is typed once by a person: `session_open` with `url: "telegram://<bot>"` sends the usual DingTalk link, the page asks
+The bot's token is typed once by a person: `session_open` with `url: "telegram://<bot>"` sends the usual protected link, the page asks
 for one secret field, and securl checks it by asking Telegram who the bot is (`getMe`). It is kept in the vault like any other session;
 `session_close` with the same URL forgets it, after a person has confirmed. It appears in no answer, no error, no audit line and no
 message. The token is in the path of every Bot API request, so every error of these tools is made of securl's own words: nothing
@@ -559,7 +563,7 @@ type**: an argument that is not in the schema is refused (`invalid_argument`), n
 apart from the one that carries login links to a person (`dingtalk.webhook`), which an agent cannot reach.
 
 The group's robot webhook (and its signing secret, when its security setting is "sign") is pasted once by a person: `session_open`
-with `url: "dingtalk://<group>"` sends the usual DingTalk link, and the page asks for the webhook (and the secret) in secret fields. Only
+with `url: "dingtalk://<group>"` sends the usual protected link, and the page asks for the webhook (and the secret) in secret fields. Only
 `https://oapi.dingtalk.com/robot/send?access_token=...` is accepted: another host, a port, a user name, another path or any other
 parameter is refused on the spot, so that a person tricked into pasting some other address does not send the token there. Only the
 `access_token` is kept, in the vault; the address is rebuilt from it. It appears in no answer, no error, no audit line and no message.
@@ -691,7 +695,7 @@ channel sees it, and sending to a topic that does not exist creates it, so the t
 to put nothing private in it. securl cannot stop an agent from naming a topic misleadingly; what it does is put its own first paragraph in the
 text, so a person can still tell who wrote the message.
 
-The bot's API key is typed once by a person: `session_open` with `url: "zulip://<server>"` sends the usual DingTalk link, the page asks for one
+The bot's API key is typed once by a person: `session_open` with `url: "zulip://<server>"` sends the usual protected link, the page asks for one
 secret field, and securl checks it by asking the server who the bot is. It is kept in the vault like any other session; `session_close` with
 the same URL forgets it, after a person has confirmed. It appears in no answer, no error, no audit line and no message; every error of these
 tools is made of securl's own words, and nothing a transport or a server said is repeated. The key is sent only to the configured `site`,

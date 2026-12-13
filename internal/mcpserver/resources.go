@@ -23,7 +23,7 @@ type Policy struct {
 	HumanTTLSeconds        int  `json:"human_step_ttl_seconds"`
 	// LinkUnlockRequired: the person must type a long-period code in the page to read the details of a login.
 	LinkUnlockRequired bool `json:"link_unlock_required"`
-	// LinkViaAgent: the login link is handed to the agent in the tool result, not sent to DingTalk (switched on, no robot).
+	// LinkViaAgent: the login link is handed to the agent in the tool result, not sent by a bot (switched on, no robot).
 	LinkViaAgent bool `json:"link_via_agent"`
 	// SealingCodeRequired: the person must type a short-period code in the page, and what they type is sealed with it.
 	SealingCodeRequired bool `json:"sealing_code_required"`
@@ -100,10 +100,10 @@ func (s *Server) registerResources(m *mcp.Server) {
 }
 
 // instructions is what MCP clients show the model when it connects.
-const instructions = `securl lets you work with internal websites that need a person's credentials. A person types the credential once, on a page opened from a DingTalk link; you never see a password.
+const instructions = `securl lets you work with internal websites that need a person's credentials. A person types the credential once, on a page opened from a protected link; you never see a password.
 
 How to use it:
-0. securl starts locked. Until the user has unlocked its vault, every tool except ` + toolVaultStatus + `, ` + toolVaultUnlock + `, ` + toolSiteList + ` and ` + toolDBTargets + ` (which then lists the targets without saying which have an account) answers vault_locked. Call ` + toolVaultUnlock + `: the person gets a DingTalk link and types the vault passphrase on that page. You never see it and cannot pass it. If it is pending, call ` + toolVaultUnlock + ` again with the unlock_id. Do not call it in a loop: after wrong passphrases it answers rate_limited with a retry time, and ` + toolVaultStatus + ` shows the same.
+0. securl starts locked. Until the user has unlocked its vault, every tool except ` + toolVaultStatus + `, ` + toolVaultUnlock + `, ` + toolSiteList + ` and ` + toolDBTargets + ` (which then lists the targets without saying which have an account) answers vault_locked. Call ` + toolVaultUnlock + `: the person gets a protected link and types the vault passphrase on that page. You never see it and cannot pass it. If it is pending, call ` + toolVaultUnlock + ` again with the unlock_id. Do not call it in a loop: after wrong passphrases it answers rate_limited with a retry time, and ` + toolVaultStatus + ` shows the same.
 1. Call ` + toolSessionOpen + ` with the site's URL and a short, honest reason (the person sees it). A session that already exists is reused without bothering anyone (cached: true).
 2. If the result is status "pending", a person has been asked. Call ` + toolSessionWait + ` with the login_id; do not call ` + toolSessionOpen + ` again. Waiting never re-sends the message.
 3. Errors have a code. user_rejected: the person said no, stop and tell the user. rate_limited: people are being asked too often, wait for retry, do not loop. host_not_allowed: the host is outside policy, do not try other spellings. session_expired: call ` + toolSessionOpen + ` with force_refresh.

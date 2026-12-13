@@ -278,7 +278,7 @@ func (d rememberedDriver) Login(ctx context.Context, base *url.URL, ask site.Ask
 		}
 		// A bare link handed to the agent is not evidence of human consent.
 		if !d.s.enrollmentAllowed(base, d.Driver) {
-			return nil, errors.New("daily approval requires DingTalk delivery or a securl link/seal TOTP factor")
+			return nil, errors.New("daily approval requires a link bot (DingTalk or Zulip) or a securl link/seal TOTP factor")
 		}
 		if err := d.s.admit(d.Driver, base, d.reason); err != nil {
 			return nil, err

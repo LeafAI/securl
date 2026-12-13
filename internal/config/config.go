@@ -58,6 +58,8 @@ type Config struct {
 	VaultSites []VaultSite `yaml:"vault_sites"`
 	// Telegram lists the bots, and the chats of each, that an agent may send to and read from.
 	Telegram Telegram `yaml:"telegram"`
+	// ZulipLinks selects a dedicated direct-message bot for protected links.
+	ZulipLinks *ZulipLinks `yaml:"zulip_links,omitempty"`
 	// Zulip lists the Zulip servers, and the channels of each, that an agent may send to and read from, as one bot of each. A bot's
 	// API key is typed on a page and kept in the vault.
 	Zulip  []Zulip `yaml:"zulip"`
@@ -78,7 +80,7 @@ type Vault struct {
 	Dir string `yaml:"dir"`
 	// IdleLock locks the vault again after this long without use (default 0: it stays open until the process ends).
 	IdleLock time.Duration `yaml:"idle_lock"`
-	// UnlockTTL is how long the DingTalk link that unlocks the vault stays valid (default 10 minutes).
+	// UnlockTTL is how long the protected link that unlocks the vault stays valid (default 10 minutes).
 	UnlockTTL time.Duration `yaml:"unlock_ttl"`
 }
 
@@ -107,14 +109,14 @@ type Security struct {
 	// change waits for a person's approval, is checked for DDL, notifies the approvers and counts against the limits.
 	// Through the request tool an agent could post or approve a workflow itself and skip all of that.
 	AllowArcheryRequests bool `yaml:"allow_archery_requests"`
-	// LinkViaAgent, with no DingTalk webhook configured, returns the login link to the agent in the tool result for the
-	// agent to show the person, instead of failing for want of a robot. Off by default. A configured webhook always wins.
+	// LinkViaAgent, with no delivery bot configured, returns the login link to the agent in the tool result for the
+	// agent to show the person, instead of failing for want of a robot. Off by default. A configured delivery bot always wins.
 	// The cost, stated plainly: the person no longer reads a message that securl itself wrote, so what the agent says
 	// about the link is not checked by anything (see docs/OPERATING.md).
 	LinkViaAgent bool `yaml:"link_via_agent"`
 
 	// LinkTOTP is the unlock factor, a long-period TOTP: with it on, the site, the tunnel address and the one-shot
-	// password are encrypted in the DingTalk link and the person types its code in the page to read them. The default
+	// password are encrypted in the protected link and the person types its code in the page to read them. The default
 	// period is 10 minutes, the longest period that 1Password supports.
 	LinkTOTP TOTP `yaml:"link_totp"`
 	// SealTOTP is the sealing factor, a 30 second TOTP: the page seals what the person types with its code before
@@ -225,6 +227,11 @@ func (c *Config) Validate() error {
 	}
 	if err := c.Telegram.validate(); err != nil {
 		return err
+	}
+	if c.ZulipLinks != nil {
+		if err := c.ZulipLinks.Validate(); err != nil {
+			return err
+		}
 	}
 	if err := validateZulip(c.Zulip); err != nil {
 		return err
@@ -384,6 +391,9 @@ func (t *TOTP) applyDefaults(period time.Duration, secretFile string) {
 }
 
 func (c *Config) applyDefaults(dir string) {
+	if z := c.ZulipLinks; z != nil && z.APIKeyFile != "" && !filepath.IsAbs(z.APIKeyFile) {
+		z.APIKeyFile = filepath.Join(dir, z.APIKeyFile)
+	}
 	if len(c.Tunnel.Order) == 0 {
 		c.Tunnel.Order = []string{"pinggy", "localhost.run", "serveo", "tunnl"}
 	}

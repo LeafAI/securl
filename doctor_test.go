@@ -571,3 +571,18 @@ func TestDoctorDingTalkWithNoGroupSaysSoInsteadOfCheckingNothing(t *testing.T) {
 		t.Errorf("asking for the check with no group is a failure that says how to add one:\n%s", out)
 	}
 }
+
+func TestDoctorChecksZulipLinksWithoutSending(t *testing.T) {
+	const key = "dedicated-link-bot-test-key-12345"
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("zulip_links: {site: https://chat.example.invalid, email: links@example.invalid, user_id: 123}\nsecurity: {link_via_agent: true}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ key, want string }{{key, "[ok  ] zulip links: direct messages to user 123"}, {"", "[FAIL] zulip links"}} {
+		t.Setenv("SECURL_ZULIP_LINK_API_KEY", tc.key)
+		out, _ := capture(t, func() int { return runDoctor([]string{"-config", path}) })
+		if !strings.Contains(out, tc.want) || strings.Contains(out, key) || strings.Contains(out, "dingtalk webhook") || strings.Contains(out, "link_via_agent is on") {
+			t.Error("wrong link bot status or leaked key")
+		}
+	}
+}

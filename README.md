@@ -2,7 +2,7 @@
 
 A secure URL requestor for AI agents: an MCP server that gets an agent into sites that need a human to type credentials
 (GitLab, Jenkins, Kibana, KubeSphere, Nightingale v7, Archery, SkyWalking, and any site you describe in YAML). A person
-types the credential once, on a page opened from a DingTalk link, and the agent never sees the password.
+types the credential once, on a page opened from a protected link, and the agent never sees the password.
 
 Secrets are kept in an encrypted vault that is locked at start and opened by the person typing its passphrase
 (`vault_unlock`). The agent then uses a site through `request`: securl adds the credentials to the request and removes
@@ -168,7 +168,7 @@ securl unlock
 
 The interactive setup is described below under "First run"; do not repeat it for an existing installation. A daemon
 loads its configuration at startup, so changes require an intentional restart, which locks the vault again. Unlock
-only on the page sent by DingTalk (or the configured agent-delivered link), never by putting a password in a command.
+only on the page sent by DingTalk or Zulip (or the configured agent-delivered link), never by putting a password in a command.
 
 ### Linux service status and troubleshooting
 
@@ -242,9 +242,30 @@ An agent skill that teaches install, update, setup and use is in [`skills/securl
 the `skills/securl` directory into your client's skills directory (for Claude Code: `~/.claude/skills/securl/`).
 
 
+## Receive protected links in Zulip
+
+To get vault unlock, login, second-factor, approval and session-close links in a **direct message**,
+create a dedicated Zulip generic bot and add this top-level block to `config.yaml`.
+
+```yaml
+zulip_links:
+  site: https://yourorg.zulipchat.com
+  email: securl-bot@yourorg.zulipchat.com
+  user_id: 12345
+  api_key_file: zulip-links.key
+```
+
+Use the bot's API email and **your own numeric Zulip user ID**. Save only the bot API key in
+`zulip-links.key` beside the config file, with permissions `0600`. Run `securl doctor -send` and
+verify the test arrives in your DM before restarting securl. The bot works while the vault is locked.
+
+`zulip_links:` takes priority over DingTalk and agent delivery. A failed send stays on that route.
+Team alerts continue to use DingTalk. The separate `zulip:` channel tools cannot access these DMs.
+See [the operating guide](docs/OPERATING.md#zulip-direct-messages) for setup and key rotation.
+
 ## Recognize the request's source
 
-DingTalk message titles include the securl hostname, and the message body includes **Request origin (securl host)**:
+DingTalk titles include the securl hostname. Both DingTalk and Zulip messages include **Request origin (securl host)**:
 
 ```text
 host build-worker-1; account alice; PID 1234; linux/amd64
@@ -252,7 +273,7 @@ host build-worker-1; account alice; PID 1234; linux/amd64
 
 This is the machine/account running securl, **not** the target website, database or tunnel provider. With a CLI daemon,
 it identifies the daemon process, not the short-lived CLI caller. The same metadata accompanies pending login,
-second-factor, vault-unlock and session-close answers as `origin`, regardless of the DingTalk/agent delivery route:
+second-factor, vault-unlock and session-close answers as `origin`, regardless of the delivery route:
 
 ```json
 {"origin":{"hostname":"build-worker-1","user":"alice","pid":1234,"os":"linux","arch":"amd64"}}
@@ -275,13 +296,13 @@ a daemon restart locks its vault and interrupts pending login flows.
 1. The agent calls `session_open(url)`. A valid cached session is reused (probed first).
 2. `login` takes a key pair from a local pool (each key: ≤ 8 uses and ≤ 24 h), starts a one-shot JSON API on
    `127.0.0.1` and exposes it through an SSH reverse tunnel (pinggy, localhost.run, serveo, tunnl.gg, or your own).
-3. A DingTalk robot message carries **one link** to a static login page. The link's `#fragment` holds the mode
+3. A DingTalk message or Zulip DM carries **one link** to a static login page. The link's `#fragment` holds the mode
    (`login`/`totp`), the tunnel API address and the **public key**; nothing in it reaches any server.
 4. The human opens the link, types the credential; the page encrypts it (OpenPGP) to the key from the link and
    posts it to the API. The human can instead press **Reject** and give an optional reason — the agent receives
    `user_rejected` with that reason.
 5. `login` decrypts it and runs the site's real login flow. If the site wants a second factor, the driver
-   starts another round (a new link in DingTalk). securl keeps the cookie/token internally; the agent receives only the
+   starts another round (a new link in the same chat). securl keeps the cookie/token internally; the agent receives only the
    session result, never the credential.
 
 The static page is served by GitHub Pages (version-pinned) or from your disk (`securl page [dir]`); the tunnel
@@ -319,7 +340,7 @@ security:
   credential_authorization_ttl: 24h # default; e.g. 8h, 30m, 168h
 ```
 
-The page and DingTalk message display the configured duration. It is saved with each new grant;
+The page and bot message display the configured duration. It is saved with each new grant;
 a configuration change takes effect for subsequent approvals after restarting securl and does not
 extend or shorten a previously granted authorization. Use session_close to revoke an existing grant.
 
@@ -372,10 +393,10 @@ Nothing listens on a public port: the only inbound path is the `ssh -R` tunnel t
 exists only while a person is being asked.
 
 1. The agent calls `session_open(url)`; the session is opened and its use is described below.
-2. `login` sends one link through the DingTalk robot (signed webhook).
-3. The person receives it in DingTalk.
+2. `login` sends one link through the configured bot.
+3. The person receives it in DingTalk or Zulip.
 4. The link opens the static page from GitHub Pages (or your own copy); it carries the key and tunnel address in
-   its `#fragment`, which no server sees.
+   its `#fragment`, which the browser leaves out of its request to the page host.
 5. The page encrypts what the person types and posts it to the tunnel address; the provider sees ciphertext only.
 6. The tunnel forwards it to the one-shot API on `127.0.0.1`, where it is decrypted.
 7. The site driver runs the real login against the target site inside your network.
@@ -383,7 +404,7 @@ exists only while a person is being asked.
 ## Security notes
 
 - The static login page was reviewed in depth: see `docs/static-page-review.md` (findings, fixes, residual risks).
-  Notably, the human must compare a short **key code** shown on the page with the one in the DingTalk message
+  Notably, the human must compare a short **key code** shown on the page with the one in the bot message
   before the page lets them submit, and after a link is accepted the page can only talk to that link's tunnel.
 - Agent-supplied text (`reason`, SQL title/remark/SQL) is escaped before it is put in DingTalk markdown, so it
   cannot add links or formatting to the message the human acts on.
@@ -399,7 +420,7 @@ exists only while a person is being asked.
 - The `request` tool refuses Archery, so an agent cannot post or approve a workflow itself and skip the approval, the
   DDL check and the limits that the `archery_*` tools apply. `security.allow_archery_requests: true` lifts it; it is
   the owner's switch, and it is off by default.
-- With no DingTalk robot, `security.link_via_agent: true` returns the login link to the agent to show the person. It is the
+- With no link bot, `security.link_via_agent: true` returns the login link to the agent to show the person. It is the
   owner's switch and off by default. It gives up one thing: the person no longer reads a message that securl itself wrote, so
   what the agent says about the link is not checked by anything. A configured robot always wins.
 - **Databases** (`databases:`) are reachable only by the names the owner lists; an agent supplies no host, port or
@@ -449,7 +470,7 @@ exists only while a person is being asked.
 - Every secret securl keeps (logged-in sessions, TOTP secrets) is in one **vault**: AES-256-GCM under a random master
   key that is wrapped with a key derived from your passphrase (argon2id, at least 16 characters). Nothing secret is on
   disk in the clear: no key file next to the data, and the OpenPGP keys that protect a link in transit live in memory
-  only. The vault is locked when the process starts; the agent calls `vault_unlock`, you get a DingTalk link and type
+  only. The vault is locked when the process starts; the agent calls `vault_unlock`, you get a protected link and type
   the passphrase on that page. Wrong passphrases are slowed (3 free attempts, then 30 s doubling to 15 min). Make it
   with `securl vault init`, which also moves anything an earlier version left in plain files into it. Every reuse of a
   session is validated against the site first; stale entries are dropped.
@@ -498,7 +519,7 @@ See `docs/OPERATING.md` for the full operator guide (setup order, per-site confi
 ```
 securl doctor                 # checks config, ssh, key dir, providers
 securl doctor -tunnel         # starts each tunnel provider and fetches a page through it
-securl doctor -send           # posts a test message through the DingTalk robot
+securl doctor -send           # posts a test message through the selected link bot
 securl doctor -site <url>     # no credentials: shows which driver/login method a site will get (use for every site)
 securl page [dir]             # writes the static login page for local use
 ```
@@ -545,7 +566,7 @@ security:
   allow_local_addresses: false        # true lets the agent reach localhost / link-local / metadata addresses (dev only)
   allow_archery_requests: false       # true lets the request tool talk to Archery, which skips the approval gate of archery_run_sql
   credential_authorization_ttl: 24h   # lifetime of a remembered-credential grant
-  link_via_agent: false               # true, with no dingtalk.webhook: the login link is returned to the agent to show you (see docs/OPERATING.md)
+  link_via_agent: false               # true, with no link bot configured: the login link is returned to the agent to show you (see docs/OPERATING.md)
 databases:                   # PostgreSQL / MySQL for dev, test or staging; `securl config db add` writes this
                              # production is refused (use Archery)
   - name: gm-dev-pg          # what an agent calls it; the agent never supplies a host or a port
@@ -685,7 +706,7 @@ securl archery run-sql --url https://archery.corp.example --instance x --databas
 - **The vault without a daemon.** Each standalone command opens the vault for itself and locks it again when it ends; a session
   one command opened is in the vault for the next. On a terminal it asks for the passphrase (no echo). With no terminal (a
   pipe, a script, an agent's shell) it never reads the passphrase from anywhere: not from standard input, an argument or an
-  environment variable. It opens the vault the way an agent does, with a link for the person (DingTalk, or on standard error
+  environment variable. It opens the vault the way an agent does, with a link for the person (DingTalk, Zulip, or on standard error
   with `security.link_via_agent`). `securl vault status`, `securl vault init` and `securl vault passwd` are unchanged.
 - `securl` with no arguments, or with only flags (`securl -config file`), is still the MCP server on standard input and
   output, exactly as an MCP client's configuration starts it; `securl serve` is the same server by name. An unknown word is
@@ -731,7 +752,7 @@ lists configured targets instead; it is not the Archery instance list.
 Describe it in YAML (`sites:` above), or write a Go driver: implement `site.Driver` in
 `internal/site/<name>/`, call `site.Register` in `init()`, blank-import it in `main.go`. A driver asks the human
 through `ask.Ask(ctx, "login", ...)` and, when the site wants a second factor, again with `"totp"`; the flow
-turns each call into its own DingTalk link. Return `site.ErrBadCredentials`, `ErrLoginRejected` or
+turns each call into its own protected link. Return `site.ErrBadCredentials`, `ErrLoginRejected` or
 `ErrUnreachable` (wrapped) so the agent gets a precise error code.
 
 ## Testing
@@ -757,7 +778,7 @@ The image contains `ssh` (tunnels), runs as a non-root user and keeps config, ke
 securl config totp init     # make the secrets, register them in your authenticator (1Password: 10 min is its maximum period)
 ```
 
-An **unlock code** (long period) hides the site, the tunnel address and the one-shot password in the DingTalk link until
+An **unlock code** (long period) hides the site, the tunnel address and the one-shot password in the protected link until
 you type the code in the page; a **sealing code** (30 s) is mixed into the key that seals what you type. They sit on top of
 the always-on AES-256-GCM seal and the OpenPGP layer, are never sent anywhere, and are not a substitute for either. See
 `DESIGN.md` 4.2a for what they do and do not protect against, and `docs/OPERATING.md` for the commands.

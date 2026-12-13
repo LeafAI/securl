@@ -64,7 +64,7 @@ type Options struct {
 	// DingTalkAPI and DingTalkHTTP point the DingTalk group tools at another endpoint (a test's fake). The product leaves them empty.
 	DingTalkAPI  string
 	DingTalkHTTP *http.Client
-	// ZulipHTTP carries the Zulip tools' requests to a test's fake server. The product leaves it empty: the site is the
+	// ZulipHTTP carries the Zulip tools and link bot requests to a test's fake server. The product leaves it empty: the site is the
 	// configuration's, and it must be https.
 	ZulipHTTP *http.Client
 }
@@ -72,7 +72,8 @@ type Options struct {
 type Server struct {
 	cfg     *config.Config
 	hc      *http.Client
-	notify  flow.Notifier
+	notify  flow.Notifier // operational alerts
+	links   flow.Notifier // protected links only
 	origin  notify.Origin
 	tunnels flow.TunnelStarter
 	log     func(string, ...any)
@@ -134,6 +135,13 @@ func New(cfg *config.Config, opt Options) (*mcp.Server, *Server, error) {
 	if originErr != nil {
 		s.log("request origin metadata incomplete: %v", originErr)
 	}
+	if cfg.ZulipLinks != nil {
+		sender, err := notify.NewZulipLinks(*cfg.ZulipLinks, opt.ZulipHTTP)
+		if err != nil {
+			return nil, nil, err
+		}
+		s.links = notify.WithOrigin(sender, s.origin)
+	}
 	if cfg.Audit.On() {
 		a, err := audit.Open(cfg.Audit.File, s.log)
 		if err != nil {
@@ -148,6 +156,9 @@ func New(cfg *config.Config, opt Options) (*mcp.Server, *Server, error) {
 		s.notify = &notify.DingTalk{Webhook: cfg.DingTalk.Webhook, Secret: cfg.DingTalk.Secret, Keyword: cfg.DingTalk.Keyword, Mobiles: cfg.DingTalk.Mobiles}
 	}
 	s.notify = notify.WithOrigin(s.notify, s.origin)
+	if s.links == nil {
+		s.links = s.notify
+	}
 	ts := opt.Tunnels
 	if ts == nil {
 		var err error
@@ -270,11 +281,11 @@ func (s *Server) register(m *mcp.Server) error {
 			return addTool(m, s.observe, spec[VaultStatusOutput]{toolVaultStatus, "Vault state", "Say whether the vault that holds every secret is open, and whether wrong passphrases are being slowed down. Needs no unlock and shows nothing secret.", ro}, s.vaultStatus)
 		},
 		func() error {
-			return addTool(m, s.observe, spec[VaultUnlockOutput]{toolVaultUnlock, "Ask the user to unlock the vault", "Open the vault: every other tool refuses while it is locked. The person gets a DingTalk link and types the vault passphrase on that page; you never see it. Returns pending if they have not yet, then call again with the unlock_id. Does nothing and asks nobody when the vault is already open.", open(false)}, s.vaultUnlock)
+			return addTool(m, s.observe, spec[VaultUnlockOutput]{toolVaultUnlock, "Ask the user to unlock the vault", "Open the vault: every other tool refuses while it is locked. The person gets a protected link and types the vault passphrase on that page; you never see it. Returns pending if they have not yet, then call again with the unlock_id. Does nothing and asks nobody when the vault is already open.", open(false)}, s.vaultUnlock)
 		},
 		func() error {
 			return addTool(m, s.observe, spec[LoginOutput]{toolSessionOpen, "Open a session on a website",
-				"Get a session on a website (gitlab, jenkins, kibana, kubesphere, nightingale, archery, skywalking, or a configured site). A person types the credential once, on a page opened from a DingTalk link; the agent never sees the password. For archery the result carries no credentials (use the archery_* tools). If still pending after max_block_seconds, call " + toolSessionWait + " with the returned login_id.", open(false)}, s.login)
+				"Get a session on a website (gitlab, jenkins, kibana, kubesphere, nightingale, archery, skywalking, or a configured site). A person types the credential once, on a page opened from a protected link; the agent never sees the password. For archery the result carries no credentials (use the archery_* tools). If still pending after max_block_seconds, call " + toolSessionWait + " with the returned login_id.", open(false)}, s.login)
 		},
 		func() error {
 			return addTool(m, s.observe, spec[LoginOutput]{toolSessionWait, "Wait for a session being opened", "Keep waiting for a session that " + toolSessionOpen + " asked a person for.", open(true)}, s.loginWait)
@@ -354,7 +365,7 @@ func (s *Server) register(m *mcp.Server) error {
 			return addTool(m, s.observe, spec[SessionsOutput]{toolSessionList, "List sessions", "List the sites that have a session (never the credentials).", ro}, s.sessions)
 		},
 		func() error {
-			return addTool(m, s.observe, spec[LogoutOutput]{toolSessionClose, "Close a session", "Ask the user to close the saved session for a URL (or all of them). Nothing is closed until the person has typed " + closeWord + " on a page opened from a DingTalk link that names what goes: a database account is a password they typed and cannot be recovered. Returns pending until then; call again with the close_id (and the same url or all). A rejection closes nothing. Does nothing and asks nobody when there is no saved session to close. Cancelling a login that is still being opened needs no confirmation.", &mcp.ToolAnnotations{DestructiveHint: &destructive}}, s.logout)
+			return addTool(m, s.observe, spec[LogoutOutput]{toolSessionClose, "Close a session", "Ask the user to close the saved session for a URL (or all of them). Nothing is closed until the person has typed " + closeWord + " on a page opened from a protected link that names what goes: a database account is a password they typed and cannot be recovered. Returns pending until then; call again with the close_id (and the same url or all). A rejection closes nothing. Does nothing and asks nobody when there is no saved session to close. Cancelling a login that is still being opened needs no confirmation.", &mcp.ToolAnnotations{DestructiveHint: &destructive}}, s.logout)
 		},
 		func() error {
 			return addTool(m, s.observe, spec[InstancesOutput]{"archery_instances", "List Archery instances", "List Archery instances (and optionally an instance's databases) the user can access.", ro}, s.archeryInstances)

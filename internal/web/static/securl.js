@@ -1,6 +1,6 @@
 'use strict';
 // Trusted static login page. Everything it needs (mode, key, API address) comes from the URL fragment of the
-// link delivered over DingTalk; nothing fetched from the tunnel decides what is rendered. User input is first
+// link delivered over DingTalk or Zulip; nothing fetched from the tunnel decides what is rendered. User input is first
 // sealed with AES-256-GCM under the round's one-shot password from that link, and the sealed value is then
 // OpenPGP-encrypted to the key from that link, so only ciphertext leaves the browser. When the link asks for it
 // (parameter "t"), a code typed by the person (a long-period TOTP code from their authenticator) is stretched
@@ -134,7 +134,7 @@
     } else if (MODES[mode]) {
       if (p.has('fields')) throw new Error('This step does not take a field list. Do not continue.');
       // The step that shows an address to open is only ever made with an encrypted link: a plain one would have had the address in the
-      // DingTalk message. Refused here, before anything of the link is read, whatever else it carries.
+      // link message. Refused here, before anything of the link is read, whatever else it carries.
       if (MODES[mode].oauth && !(p.has('e') && p.has('c'))) throw new Error('This step needs an encrypted link, and this one is not. Do not continue.');
       if (MODES[mode].oauth && (p.has('a') || p.has('h'))) throw new Error('The link is inconsistent (an address in the clear). Do not continue.');
       fields = MODES[mode].fields;
@@ -430,7 +430,7 @@
     $('d-mode').textContent = label + ' (step ' + ctx.round + ')';
     $('d-host').textContent = new URL(ctx.api).host;
     $('d-fpr').textContent = grouped(ctx.fpr);
-    // The same last 16 hex digits appear in the DingTalk message ("Key").
+    // The same last 16 hex digits appear in the link message ("Key").
     $('d-code').textContent = grouped(ctx.fpr.slice(-16));
     $('verified').checked = false;
     $('submit').disabled = true;
@@ -629,7 +629,7 @@
       // through and only the reply was lost, so the page does not claim that nothing arrived. Sending again is safe either
       // way: a round accepts one answer, and the server refuses a second one.
       throw new Error('Could not reach the login server. This link may be out of date: the connection is replaced when it ' +
-        'drops, and DingTalk then has a newer message. Open the newest link in DingTalk and try again. If the AI agent ' +
+        'drops. Open the newest link in DingTalk or Zulip and try again. If the AI agent ' +
         'has already told you that it is done, there is nothing more to do.');
     }
     if (!resp.ok) {
@@ -665,7 +665,7 @@
         case 'done': say('Done. You can close this page.' + (text ? '\n' + text : ''), 'ok'); return;
         case 'failed': say('Login failed.' + (text ? '\n' + text : ''), 'bad'); return;
         case 'rejected': say('Rejected. The AI agent has been told.', 'ok'); return;
-        case 'next_round': say('Another step is needed. Check DingTalk for a new link.' + (text ? '\n' + text : ''), 'ok'); return;
+        case 'next_round': say('Another step is needed. Check DingTalk or Zulip for a new link.' + (text ? '\n' + text : ''), 'ok'); return;
         default: say('Working...');
       }
     }
@@ -760,7 +760,7 @@
   }
 
   // start accepts a link. A plain link goes straight to the form. An encrypted link first shows only the key code (what
-  // the person compares with DingTalk) and the unlock box: nothing about the site or the tunnel is shown, and the page
+  // the person compares with the message) and the unlock box: nothing about the site or the tunnel is shown, and the page
   // may not yet talk to any address, until the right code has been typed.
   async function start(p) {
     try {

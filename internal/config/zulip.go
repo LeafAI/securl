@@ -198,15 +198,41 @@ func validZulipSite(raw string) error {
 	return nil
 }
 
+// ZulipLinks is the dedicated bot for protected links. It must be available before vault unlock.
+// The API key is never a YAML field. Only the owner sets the recipient.
+type ZulipLinks struct {
+	Site       string `yaml:"site"`
+	Email      string `yaml:"email"`
+	UserID     int64  `yaml:"user_id"`
+	APIKeyFile string `yaml:"api_key_file,omitempty"`
+}
+
+func (z ZulipLinks) Validate() error {
+	if err := validZulipBot(z.Site, z.Email); err != nil {
+		return fmt.Errorf("zulip_links: %w", err)
+	}
+	if z.UserID <= 0 {
+		return fmt.Errorf("zulip_links.user_id: give one positive numeric recipient ID")
+	}
+	return nil
+}
+
+func validZulipBot(site, email string) error {
+	if err := validZulipSite(site); err != nil {
+		return err
+	}
+	if a, err := mail.ParseAddress(email); err != nil || a.Address != email || strings.ContainsAny(email, " \t\r\n:") {
+		return fmt.Errorf("email: give the bot's email address, like bot-bot@yourorg.zulipchat.com")
+	}
+	return nil
+}
+
 func (z Zulip) validate() error {
 	if !zulipNamePattern.MatchString(z.Name) {
 		return fmt.Errorf("name %q: use 1-64 letters, digits, '.', '_' or '-'", z.Name)
 	}
-	if err := validZulipSite(z.Site); err != nil {
+	if err := validZulipBot(z.Site, z.Email); err != nil {
 		return err
-	}
-	if a, err := mail.ParseAddress(z.Email); err != nil || a.Address != z.Email || strings.ContainsAny(z.Email, " \t\r\n:") {
-		return fmt.Errorf("email: give the bot's email address, like bot-bot@yourorg.zulipchat.com")
 	}
 	if len(z.Channels) == 0 {
 		return fmt.Errorf("a server needs at least one channel: the agent can use only the channels written down here")

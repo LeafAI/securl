@@ -80,7 +80,7 @@ func newCloser(s *Server, c *core, unlock, seal flow.CodeSource) *closer {
 	cl := &closer{s: s, c: c, base: base, reqs: map[string]*closeReq{}}
 	cfg := flow.Config{
 		Keys:     keyring.NewMemoryPool(s.cfg.Keys.MaxUses, s.cfg.Keys.MaxAge),
-		Notifier: s.notify, Origin: s.origin, LinkViaAgent: s.linkViaAgent(), Tunnels: s.tunnels, PageURL: s.cfg.Web.PageURL, TTL: s.cfg.Web.TTL, Log: s.log,
+		Notifier: s.links, Origin: s.origin, LinkViaAgent: s.linkViaAgent(), Tunnels: s.tunnels, PageURL: s.cfg.Web.PageURL, TTL: s.cfg.Web.TTL, Log: s.log,
 		Admit: func(site.Driver, *url.URL, string) error {
 			if lim := s.limiter.Allow(closeLimitKey); lim != nil {
 				s.audit.Record(audit.Event{Event: "rate_limited", Site: "session_close", Result: lim.Reason})
@@ -494,7 +494,7 @@ func (s *Server) awaitClose(ctx context.Context, mreq *mcp.CallToolRequest, r *c
 		case <-timer.C:
 			return closePending(r, f.Snapshot()), nil
 		case <-tick.C:
-			s.progress(ctx, mreq, &n, "waiting for the person to confirm closing the sessions (DingTalk link sent)")
+			s.progress(ctx, mreq, &n, "waiting for the person to confirm closing the sessions (protected link sent)")
 		case <-ctx.Done():
 			return nil, errf("internal", true, "cancelled: %v", ctx.Err())
 		}
@@ -527,7 +527,7 @@ func closeErr(err error) *ToolError {
 		e = errf("bad_confirmation", false, "the confirmation word was wrong too many times; nothing was closed")
 		e.Hint = "Ask the user whether they want the sessions closed, then call " + toolSessionClose + " again."
 	case "human_timeout":
-		e.Hint = "Nobody confirmed in time and nothing was closed. Ask the user to watch DingTalk, then call " + toolSessionClose + " again."
+		e.Hint = "Nobody confirmed in time and nothing was closed. Ask the user to check their link messages, then call " + toolSessionClose + " again."
 	}
 	return e
 }

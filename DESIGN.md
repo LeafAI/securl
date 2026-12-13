@@ -20,7 +20,7 @@ Agent ──session_open(url)──▶ MCP server (stdio)
   2. take a GPG key from the pool (each key: <= 8 uses and <= 24 h, then retired)
   3. start a one-shot JSON API server on 127.0.0.1:<random port> (serves NO html)
   4. start SSH tunnel (provider chain, first one that yields an https URL wins)
-  5. DingTalk robot ──▶ human: for the current round, ONE link to the trusted static page (GitHub
+  5. DingTalk robot or Zulip DM ──▶ human: for the current round, ONE link to the trusted static page (GitHub
      Pages) whose URL *fragment* carries everything: submit URL (tunnel + per-round token), mode,
      round, site and the PUBLIC KEY. Nothing is copied by hand.
 Human clicks the link; the page (served by GitHub Pages, never by the tunnel) parses the fragment
@@ -30,7 +30,7 @@ Human clicks the link; the page (served by GitHub Pages, never by the tunnel) pa
   The human may instead press **Reject** (with an optional reason); the page sends an encrypted
   `{action:"reject", reason}` through the same API and the agent gets `user_rejected` + the reason.
   If the site needs another factor (e.g. TOTP), the driver starts a NEW round: a new token and a
-  new DingTalk message, handled exactly like step 5-6 with mode=totp.
+  new bot message, handled exactly like step 5-6 with mode=totp.
   7. server decrypts, validates nonce/ts/token, answers 200, shuts down tunnel+server
   8. site driver runs the real login flow (CSRF, 2FA, ...) with a cookie-jar client
   9. result {cookies, headers, token, expires_at} ──▶ agent
@@ -52,7 +52,7 @@ internal/
   api/                       # one-shot JSON API behind the tunnel: /submit, /status per round (no HTML)
   web/                       # static login.html + vendored openpgp.min.js (go:embed; see 4.3)
   tunnel/                    # Provider interface, built-ins, custom providers, ssh runner, fallback
-  notify/                    # DingTalk robot client (HMAC-SHA256 signed webhook)
+  notify/                    # DingTalk webhook and Zulip DM delivery
   site/                      # Driver interface + registry
     gitlab/ kibana/ kubesphere/ nightingale/ archery/ skywalking/
   telegram/ telegramsite/    # Bot API client + bounded inbox; the bot-token login driver (telegram://<bot>)
@@ -140,7 +140,7 @@ What the person types passes through these layers, in this order. Each one is in
 ```
 browser:  credential -> AES-256-GCM seal (one-shot password [+ sealing code]) -> envelope -> OpenPGP encrypt -> POST
 server :  OpenPGP decrypt -> envelope -> AES-256-GCM open (same password [+ code], same context) -> validate -> use
-DingTalk: the link's secret parameters are AES-256-GCM encrypted under the unlock code (when that factor is on)
+Link: the link's secret parameters are AES-256-GCM encrypted under the unlock code (when that factor is on)
 ```
 
 **1. OpenPGP** (the key only the local machine holds) is the layer that keeps the credential from the tunnel and from
@@ -160,7 +160,7 @@ link was made and now and tries them as keys. When this factor is on, plain seal
 
 **4. The unlock code** (`security.link_totp`, optional). A long-period TOTP code (default 10 minutes, the longest period
 1Password supports) protects the link itself: the site name, the tunnel address and the one-shot password are encrypted in
-the DingTalk message (`e` in the fragment), so the message alone does not say where the answer goes. The page shows only
+the bot message (`e` in the fragment), so the message alone does not say where the answer goes. The page shows only
 the key code until the person types the unlock code; it makes no network request while locked. The key fingerprint, step
 and round stay readable on purpose: the person compares the key code with the message before typing anything, which is the
 check against a forged link. Because a link can be opened minutes after it was made, the blob carries one wrapped copy of
@@ -169,7 +169,7 @@ a random link key per candidate code (a slot of 60 bytes, at most 4); the page t
 **What this does and does not give.** A TOTP code is short: an 8-digit code has about 27 bits, 6 digits about 20. They are
 second factors in the person's authenticator and in no message, stretched with PBKDF2 to make every guess cost real work,
 and always combined with the 256-bit one-shot password; they are never the only protection of anything. Someone who
-sees only the DingTalk message cannot read the details of the login (unlock code) and, even with the details, cannot make
+sees only the bot message cannot read the details of the login (unlock code) and, even with the details, cannot make
 or read a submission (sealing code). Someone who has the message AND the blob AND offline time could still guess a short
 code, which is why what the blob hides is useless without the GPG private key that stays on the local machine. These
 layers add depth and bind data to its round; they do not replace OpenPGP and do not defend against malware on the person's
@@ -184,11 +184,11 @@ The tunnel carries **only JSON**. All JavaScript comes from a static page that d
 through the tunnel, so a malicious provider has no script to tamper with.
 
 **Rounds.** Each authentication step (`login`, `totp`, ...) is an independent *round* with its own
-random 128-bit token, own URL, own DingTalk message and own single accepted submission. Rounds are
+random 128-bit token, own URL, own bot message and own single accepted submission. Rounds are
 equal peers; nothing in the API distinguishes "first" from "second". The mode is part of the URL
 the human receives, not something the API tells the page.
 
-Round link (sent in DingTalk, clicked by the human):
+Round link (sent in DingTalk or Zulip, clicked by the human):
 ```
 https://leafai.github.io/securl/#v=1&site=gitlab.corp.example&mode=totp&round=2
   &u=<urlenc https://x.pinggy.link/<token>>&k=<base64url binary OpenPGP public key>&f=<fingerprint>
@@ -218,14 +218,23 @@ API (bound to 127.0.0.1, reachable only via the tunnel; two routes per round):
   `{action: submit|reject, fields, reason, nonce, ts, mode, round}`. Rejected on wrong token, mismatched mode/round (inside vs.
   URL), reused nonce, ts skew > 2 min, or a second submission. The token is single-round.
 - `GET  /<t>/status` -> `{state: waiting|working|done|failed|next_round, message}`; `next_round`
-  tells the page to wait for the next DingTalk message.
+  tells the page to wait for the next bot message.
 - CORS: `Access-Control-Allow-Origin: *` (no cookies/credentials; needed for `file://`),
   `Cache-Control: no-store`, no HTML served, other paths 404.
 - One tunnel and one key serve all rounds of a login request; the whole request ends on
   `done`/`failed`/TTL (default 10 min) and tears the tunnel down. Key `uses` is counted once per
   login request, not per round.
 
-### 4.4 DingTalk robot (`notify`)
+### 4.4 Link delivery (`notify`)
+
+`zulip_links:` selects direct messages to one fixed user ID on an HTTPS Zulip server. A dedicated bot
+reads its key from a private file or environment variable at startup so it can deliver the vault unlock link.
+The existing vault-backed channel tools have no access to this client. The messaging service receives
+the full link and is trusted to protect it. A delivery error never changes the recipient or transport.
+Operational alerts continue through DingTalk.
+
+Without `zulip_links:`, the default is DingTalk.
+
 Custom-robot webhook `https://oapi.dingtalk.com/robot/send?access_token=…`, with optional
 signing secret (`timestamp\nsecret` HMAC-SHA256, base64, url-encoded) and keyword/IP-allowlist
 compatible text. Sends a markdown message: site, requester ("agent asked for login"), the **round link** (one
@@ -397,7 +406,7 @@ and key order in the user's file survive. Secrets are asked without echo and mas
 ## 6. Configuration
 
 `~/.config/securl/config.yaml`, env overrides `SECURL_DINGTALK_WEBHOOK`, `SECURL_DINGTALK_SECRET`,
-`SECURL_TUNNEL_ORDER`. Sections: `dingtalk`, `tunnel`, `keys`, `web`, `mcp`, `sessions`, `security`, `audit`, `limits`, `site_options`, `aliases`, `roots`, `sites`, `archery`. `securl config` edits them.
+`SECURL_TUNNEL_ORDER`. Sections: `zulip_links:`, `dingtalk`, `tunnel`, `keys`, `web`, `mcp`, `sessions`, `security`, `audit`, `limits`, `site_options`, `aliases`, `roots`, `sites`, `archery`. `securl config` edits them.
 MCP registration: `claude mcp add login -- login`.
 
 ## 7. Testing
@@ -412,14 +421,14 @@ MCP registration: `claude mcp add login -- login`.
 ## 8. Threat model & caveats
 
 - **Tunnel provider sees only API traffic.** It terminates TLS but serves no script and no key.
-  Credentials are encrypted in the browser, by trusted JavaScript, to a key delivered over DingTalk;
+  Credentials are encrypted in the browser, by trusted JavaScript, to a key delivered over DingTalk or Zulip;
   the provider can log or tamper with ciphertext but cannot read it or substitute a key.
 - **What a malicious provider can still do:** drop/delay requests (DoS), return a lying `/status`
   message (shown as plain text only), or learn that a login happened. It cannot change which form
-  is shown (mode comes from the DingTalk string) nor read anything submitted. The page shows site,
-  mode, API host and key fingerprint for the human to check against DingTalk.
+  is shown (mode comes from the link fragment) nor read anything submitted. The page shows site,
+  mode, API host and key fingerprint for the human to check against the bot message.
 - **Residual trust:** the static page's origin (GitHub Pages for this repo, pinned to a release
-  path; a compromised repo/release would compromise users) and DingTalk delivering the link
+  path; a compromised repo/release would compromise users) and the selected bot delivering the link
   unmodified. For stricter setups, self-host the page (`web.page_url`) or use the local copy from
   `securl page`.
 - Private key stays local, 0600; plaintext password zeroed after use, never logged; MCP responses

@@ -45,7 +45,7 @@ func cmdInit(env Env) error {
 	cur := func(k string) string { v, _, _ := ed.Get(k); return v }
 
 	p.Say("securl setup. Press Enter to keep the value in [brackets]. Nothing is saved until the end.\n")
-	p.Say("1) DingTalk robot. A person receives the login link here. Create a custom robot in a DingTalk group")
+	p.Say("1) DingTalk robot. Receives login links unless zulip_links is configured. Create a custom robot in a DingTalk group")
 	p.Say("   (Group settings > Robots > Add > Custom) and copy its webhook address.")
 	webhook, err := askSecretURL(p, cur("dingtalk.webhook"))
 	if err != nil {

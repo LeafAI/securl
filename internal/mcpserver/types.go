@@ -31,7 +31,7 @@ type LoginInput struct {
 	ManageCredentials bool   `json:"manage_credentials,omitempty" jsonschema:"Ask the human to manage remembered website credentials on the protected page, even when the current session is valid. No credentials are accepted in tool arguments."`
 	URL               string `json:"url" jsonschema:"Any URL on the site; scheme+host identify the site."`
 	Site              string `json:"site,omitempty" jsonschema:"Driver name (see site_list). Auto-detected from the URL when omitted."`
-	Reason            string `json:"reason,omitempty" jsonschema:"Why the agent needs access; shown to the human in DingTalk."`
+	Reason            string `json:"reason,omitempty" jsonschema:"Why the agent needs access; shown to the human in the link message."`
 	ForceRefresh      bool   `json:"force_refresh,omitempty" jsonschema:"Skip the cached session and log in again."`
 	Wait              *bool  `json:"wait,omitempty" jsonschema:"false: return pending immediately after notifying the human. Default true."`
 	MaxBlockSeconds   int    `json:"max_block_seconds,omitempty" jsonschema:"Override the default blocking time (1-600)."`

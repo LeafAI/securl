@@ -40,7 +40,7 @@ func newUnlocker(s *Server) *unlocker {
 	u := &unlocker{s: s, guard: unlockguard.New(unlockguard.Config{}), base: base}
 	u.mgr = flow.NewManager(flow.Config{
 		Keys:     keyring.NewMemoryPool(s.cfg.Keys.MaxUses, s.cfg.Keys.MaxAge),
-		Notifier: s.notify, Origin: s.origin, LinkViaAgent: s.linkViaAgent(), Tunnels: s.tunnels, PageURL: s.cfg.Web.PageURL, TTL: s.cfg.Vault.UnlockTTL, Log: s.log,
+		Notifier: s.links, Origin: s.origin, LinkViaAgent: s.linkViaAgent(), Tunnels: s.tunnels, PageURL: s.cfg.Web.PageURL, TTL: s.cfg.Vault.UnlockTTL, Log: s.log,
 		OnTunnel: func(f *flow.Flow, provider string, attempts int) {
 			s.audit.Record(audit.Event{Event: "tunnel", Site: "vault", Tunnel: provider, Attempts: attempts})
 		},
@@ -189,7 +189,7 @@ func (s *Server) awaitUnlock(ctx context.Context, req *mcp.CallToolRequest, f *f
 		case <-timer.C:
 			return unlockPending(f, f.Snapshot()), nil
 		case <-tick.C:
-			s.progress(ctx, req, &n, "waiting for the person to type the vault passphrase (DingTalk link sent)")
+			s.progress(ctx, req, &n, "waiting for the person to type the vault passphrase (protected link sent)")
 		case <-ctx.Done():
 			return nil, errf("internal", true, "cancelled: %v", ctx.Err())
 		}
@@ -211,7 +211,7 @@ func unlockErr(err error) *ToolError {
 		return e
 	case errors.Is(err, flow.ErrHumanTimeout):
 		e := errf("human_timeout", true, "nobody typed the passphrase in time")
-		e.Hint = "Ask the user to watch DingTalk, then call " + toolVaultUnlock + " again."
+		e.Hint = "Ask the user to check their link messages, then call " + toolVaultUnlock + " again."
 		return e
 	case errors.Is(err, flow.ErrNotify):
 		return errf("notify_failed", true, "%v", err)

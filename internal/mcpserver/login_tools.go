@@ -238,7 +238,7 @@ func describe(f *flow.Flow) string {
 		if f.ViaAgent() {
 			return fmt.Sprintf("waiting for the human to complete the %q step on %s (the link was handed to the agent)", sn.Mode, f.Base.Host)
 		}
-		return fmt.Sprintf("waiting for the human to complete the %q step on %s (DingTalk link sent)", sn.Mode, f.Base.Host)
+		return fmt.Sprintf("waiting for the human to complete the %q step on %s (protected link sent)", sn.Mode, f.Base.Host)
 	case "working":
 		return "logging in to " + f.Base.Host
 	case "done":
@@ -298,7 +298,7 @@ func classify(err error) *ToolError {
 		return e
 	case errors.Is(err, flow.ErrHumanTimeout):
 		e := errf("human_timeout", true, "%v", err)
-		e.Hint = "Nobody completed the login page in time. Ask the user to watch DingTalk, then call " + toolSessionOpen + " again."
+		e.Hint = "Nobody completed the login page in time. Ask the user to check their link messages, then call " + toolSessionOpen + " again."
 		return e
 	case errors.Is(err, flow.ErrNotify):
 		return errf("notify_failed", true, "%v", err)

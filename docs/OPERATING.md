@@ -5,9 +5,10 @@ How to set securl up, check it before the first real use, and fix the usual prob
 ## 0. The quick way
 
 First make the vault, once: `securl vault init` asks for a passphrase of at least 16 characters (twice) and creates the
-encrypted store that holds every secret securl keeps. It also moves anything an earlier version left in plain files
+encrypted store for sessions and credentials. It also moves anything an earlier version left in plain files
 (TOTP secrets, stored sessions, transport keys) into it. **There is no way to recover a forgotten passphrase.**
 
+For [Zulip direct messages](#zulip-direct-messages), skip the DingTalk wizard.
 `securl config init` asks for the DingTalk robot and the safety settings and can send a test message;
 `securl config site add <url>` sets up one website. Everything below explains the same settings if you prefer
 to edit `config.yaml` by hand. `securl config show` prints the file with secrets masked, and every `securl config`
@@ -18,10 +19,46 @@ change keeps the previous file as `config.yaml.bak`.
 * The `securl` binary: `go install github.com/LeafAI/securl@latest` with Go 1.21 or newer (it fetches the Go 1.26.9 that securl needs, unless `GOTOOLCHAIN=local`), or, without Go, the nightly
   build (the README shows how to check the signature of `SHA256SUMS`, made with the release key in `keys/`, and the download against it), or the Docker image.
 * An outbound `ssh` client and network access to at least one tunnel provider (or your own jump server).
-* A DingTalk **custom robot** in the group chat of whoever will type the credentials.
+* A dedicated Zulip bot for DMs or a DingTalk custom robot in a trusted group.
 * Register the server with your MCP client, e.g. `claude mcp add securl -- securl`.
 
-## 2. DingTalk robot
+## 2. Choose where links go
+
+### Zulip direct messages
+
+1. Create a **Generic bot** in Zulip under personal settings → Bots. Use a separate bot from any
+   `zulip:` channel tools. The link bot needs to work before anyone has unlocked the vault.
+2. Copy its API email and find the numeric ID of the person who will open the links in that Zulip organization.
+   Check the ID carefully. The recipient gets every protected link from this securl instance.
+3. Add this top-level block to `config.yaml` with your own values.
+
+```yaml
+zulip_links:
+  site: https://yourorg.zulipchat.com
+  email: securl-bot@yourorg.zulipchat.com
+  user_id: 12345
+  api_key_file: zulip-links.key
+```
+
+4. Store only the bot API key on one line in a private file beside `config.yaml`. On macOS or Linux,
+   create it with `umask 077` and set `chmod 600 zulip-links.key`. An absolute path also works.
+   Alternatively, omit `api_key_file` and supply `SECURL_ZULIP_LINK_API_KEY` to both the daemon and doctor.
+   Keep the key out of YAML, chat, command arguments and source control.
+5. Run `securl doctor` to check the local setup. Run `securl doctor -send` to send a harmless test
+   and verify you receive it privately from the expected bot. Restart the MCP server or daemon to
+   load changes, including after rotating the key.
+
+The link bot sends one DM per step, including vault unlock, approval, TOTP and session closure.
+It takes priority over `dingtalk.webhook` and `security.link_via_agent`. A missing or malformed key
+blocks startup. A rejected send returns `notify_failed` without forwarding the link elsewhere.
+Remove the entire `zulip_links:` block and restart to restore the previous route. Keep your DingTalk
+webhook for Archery, database and Redis team notifications if you use those features.
+
+Treat this DM and the Zulip server as trusted. They receive the link including its fragment.
+Check the bot, request origin, destination and key code before entering anything on the page.
+Never reply with credentials in chat.
+
+### DingTalk robot
 
 1. In the DingTalk group: *Group settings → Bots → Add bot → Custom*.
 2. Choose a security setting: **signing secret** (recommended, put it in `dingtalk.secret`), or a **keyword**
@@ -36,8 +73,7 @@ change keeps the previous file as `config.yaml.bak`.
 
 ### No robot: the link goes to the agent
 
-Without a webhook securl cannot reach a person by itself, and a login ends in `notify_failed`. If you have no DingTalk (a
-single user on their own machine), set:
+Without either delivery bot, login ends in `notify_failed` by default. To receive links through the agent, run
 
 ```
 securl config set security.link_via_agent true
@@ -45,8 +81,8 @@ securl config set security.link_via_agent true
 
 Then `session_open` and `vault_unlock` return the link in a `pending` answer (`link`, `key_code`, `instruction`), and the agent
 shows it to you. Nothing else changes: the link is still one-shot, still goes through the tunnel, and the page, the key code
-and the two optional TOTP factors work as before. A configured webhook always wins, so adding a robot later needs no other change.
-`securl doctor` says which of the two ways is in use.
+and the two optional TOTP factors work as before. A configured link bot always wins, so adding a robot later needs no other change.
+`securl doctor` says which route is in use.
 
 What you give up, and what to do about it:
 
@@ -92,7 +128,7 @@ The login API runs on 127.0.0.1 and is exposed through `ssh -R`. Order and extra
 * To avoid trusting the hosted copy: `securl page ./securl-page`, open `index.html`, or set
   `web.page_url: file:///.../securl-page/index.html`. (An https hosted page refuses http tunnels; a local file
   allows them.)
-* Every login shows a **key code** on the page and in the DingTalk message. The human must compare them before
+* Every login shows a **key code** on the page and in the bot message. The human must compare them before
   Submit is enabled.
 
 ## 4a. From the command line
@@ -127,7 +163,7 @@ securl --no-daemon site list        # run one command alone, even with a daemon 
 - **Set `vault.idle_lock`** (`securl config set vault.idle_lock 30m`). An unlocked daemon lets every process of your user use
   your sessions, until it locks. With the default (never) it stays open until you stop it.
 - A locked daemon is opened by link, like an agent's server, from a terminal or not: the passphrase is never typed into a
-  command and sent over the socket. So the DingTalk robot (or `security.link_via_agent`) is needed to unlock a daemon.
+  command and sent over the socket. So a DingTalk or Zulip bot (or `security.link_via_agent`) is needed to unlock a daemon.
   `securl unlock` asks for exactly that and waits (exit 0 open, 3 no daemon, 4 nobody answered). There is no `securl lock`
   either: stopping the daemon (or `vault.idle_lock`) locks it, and a command that could lock it would let anything that reaches
   the socket take away the vault someone has just opened.
@@ -403,7 +439,7 @@ securl config totp status         # what is on, with settings; never a secret or
 securl config totp off link       # switch off, keep the secret (so your authenticator entry stays valid);  on link  to switch back
 ```
 
-* **Unlock code** (`security.link_totp`): the DingTalk link hides the site, the tunnel address and the one-shot password; the
+* **Unlock code** (`security.link_totp`): the protected link hides the site, the tunnel address and the one-shot password; the
   page asks for this code before it shows anything. The default period is **10 minutes**, the longest 1Password supports
   (600 s); 1Password also supports the default of 8 digits. A longer period works in `config.yaml`, but many authenticators ignore a custom period: use `totp code`.
 * **Sealing code** (`security.seal_totp`, 30 s): the page asks for this code too and seals what you type with it.
@@ -433,7 +469,7 @@ securl config totp off link       # switch off, keep the secret (so your authent
   database account cannot be recovered. They get a link to a page that lists what goes and type `DELETE`. Its trail:
   `grep session_close audit.jsonl` shows `session_close_requested`, `session_close_confirmed` and `session_close_declined`,
   each with the names (a site, or `db://target`) and a count, never a session.
-* `limits:` stops an over-eager agent from flooding the DingTalk group: by default 6 requests per site and 20 overall
+* `limits:` stops an over-eager agent from flooding the link recipient: by default 6 requests per site and 20 overall
   per hour, and a 10-minute pause for a site after somebody pressed Reject. Raise them with
   `securl config set limits.per_site 12`. Cached sessions never count.
 
@@ -442,10 +478,10 @@ securl config totp off link       # switch off, keep the secret (so your authent
 0. `securl vault init` – once. `securl doctor` then shows the vault as `locked` (normal: a running server is opened with
    `vault_unlock`) and fails if it does not exist.
 1. `securl doctor` – config, vault, ssh, providers.
-2. `securl doctor -send` – DingTalk.
+2. `securl doctor -send` – verify delivery to the intended recipient.
 3. `securl doctor -tunnel` – at least one provider passes.
 4. `securl doctor -site https://gitlab.corp.example` (and each other site).
-5. Ask the agent to open the vault (`vault_unlock`) and then a session (`session_open`). You should receive a DingTalk
+5. Ask the agent to open the vault (`vault_unlock`) and then a session (`session_open`). You should receive a bot
    message for each: open the link, compare the key code, type the vault passphrase, then the site credential, and (for TOTP) get a second message.
 6. Logins survive a restart of the MCP server: sessions are kept in the vault, which the next process opens with
    `vault_unlock` (you type the passphrase once per start).
@@ -454,9 +490,9 @@ securl config totp off link       # switch off, keep the secret (so your authent
 
 | Error code | Meaning | What to do |
 |---|---|---|
-| `notify_failed` | DingTalk refused or was unreachable | `securl doctor -send`; check webhook, secret/keyword/IP rule |
+| `notify_failed` | Link delivery failed | Run `securl doctor -send` and check the Zulip bot key and user ID or the DingTalk webhook settings |
 | `tunnel_unavailable` | no provider produced a URL, or none of the tunnels opened carried traffic | `securl doctor -tunnel`; check outbound ssh; reorder or add a provider |
-| `human_timeout` | nobody finished the step in `web.ttl` (10 min) | ask again; check the DingTalk group |
+| `human_timeout` | nobody finished the step in `web.ttl` (10 min) | ask again; check the Zulip DM or DingTalk group |
 | `user_rejected` | the human pressed Reject (the reason is in the message) | do not retry unless asked |
 | `bad_credentials` | the site refused the username/password/code | retry carefully: KubeSphere/GitLab/Jenkins may lock accounts after repeated failures |
 | `login_rejected` | the site refused for another reason (locked, captcha, unsupported 2FA, wrong URL) | read the message; `securl doctor -site` often shows why |
