@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -25,11 +27,7 @@ type rig struct {
 	round *api.Round
 	frag  string // link fragment
 	key   *keyring.Key
-	srv   *api.Server
 }
-
-// srvClose stops the server the link names, as a tunnel that has been replaced no longer reaches it.
-func (r *rig) srvClose() { r.srv.Close() }
 
 func newRig(t *testing.T, mode string, fields []web.Field) *rig {
 	return newRigWithFactor(t, mode, fields, nil)
@@ -81,7 +79,7 @@ func newRigAuthorize(t *testing.T, siteText, mode string, fields []web.Field, f 
 		PublicKey: pub, Fingerprint: k.Fingerprint(), Password: round.Password(), FactorDigits: srv.FactorDigits(),
 		LinkCodes: linkCodes, LinkDigits: linkDigits, Fields: fields, Authorize: authorize, IDPHost: idpHost,
 	})
-	return &rig{t: t, dir: dir, round: round, frag: browsertest.Fragment(link), key: k, srv: srv}
+	return &rig{t: t, dir: dir, round: round, frag: browsertest.Fragment(link), key: k}
 }
 
 // mutate rewrites parameters of the link fragment (to craft hostile links).
@@ -680,22 +678,38 @@ func TestBrowserVaultPassphraseIsHiddenAndNotOfferedToPasswordManagers(t *testin
 	}
 }
 
-// A link points at one tunnel. When the tunnel drops, a new one is opened and the person gets a new link; the old link then
-// points at an address that answers nothing, or a 502 from the tunnel provider. What the person saw was the browser's own
-// "Failed to fetch", which says nothing about what to do, and they tried again on the same link. The page now says what
-// has most likely happened and what to do.
+// Keep the test port reserved. Closing it before Chromium starts lets an unrelated
+// parallel test take the port and respond to the encrypted submission.
 func TestBrowserSaysWhenTheLinkNoLongerReachesTheServer(t *testing.T) {
 	r := newRig(t, "login", nil)
-	r.round.SetStatus(api.StateWaiting, "")
-	// The server the link names has gone: this is what an old link finds after the tunnel was replaced.
-	r.srvClose()
-	res := browsertest.Drive(t, r.dir, r.frag, "submit", `{"username":"alice","password":"s3cr3t!"}`, "")
-	msg := res.Msg
+	for _, status := range []int{0, http.StatusNotFound, http.StatusBadGateway} {
+		name := http.StatusText(status)
+		if status == 0 {
+			name = "connection dropped"
+		}
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if status == 0 {
+					panic(http.ErrAbortHandler)
+				}
+				w.Header().Set("Access-Control-Allow-Origin", "*")
+				w.WriteHeader(status)
+			}))
+			defer server.Close()
+			frag := r.mutate(func(v url.Values) { v.Set("u", server.URL+"/expired") })
+			res := browsertest.Drive(t, r.dir, frag, "submit", `{"username":"alice","password":"s3cr3t!"}`, "")
+			checkStaleLinkMessage(t, res.Msg)
+		})
+	}
+}
+
+func checkStaleLinkMessage(t *testing.T, msg string) {
+	t.Helper()
 	if strings.Contains(msg, "Failed to fetch") && !strings.Contains(strings.ToLower(msg), "newest") {
 		t.Errorf("the page shows the browser's bare error and nothing to do about it: %q", msg)
 	}
 	lower := strings.ToLower(msg)
-	for _, want := range []string{"this link may be out of date", "open the newest link in dingtalk", "try again"} {
+	for _, want := range []string{"this link may be out of date", "open the newest link in dingtalk or zulip", "try again"} {
 		if !strings.Contains(lower, want) {
 			t.Errorf("the message must tell the person that the link may be out of date and to use the newest one (missing %q): %q", want, msg)
 		}
