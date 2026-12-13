@@ -128,6 +128,7 @@ type VaultStatusOutput struct {
 type Empty struct{}
 
 type SiteInfo struct {
+	SupportsSharedLogin bool     `json:"supports_shared_login" jsonschema:"This driver can use a shared username and password with human approval over HTTPS. Does not indicate whether any login exists."`
 	RememberCredentials bool     `json:"remember_credentials"`
 	Name                string   `json:"name"`
 	Auth                string   `json:"auth"`
