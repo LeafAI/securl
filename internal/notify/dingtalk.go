@@ -1,4 +1,4 @@
-// Package notify sends messages through a DingTalk custom robot webhook.
+// Package notify delivers DingTalk messages and protected links via Zulip DM.
 package notify
 
 import (
@@ -38,7 +38,7 @@ func Sign(secret string, tsMillis int64) string {
 // Markdown sends a markdown message.
 func (d *DingTalk) Markdown(ctx context.Context, title, text string) error {
 	if d.Webhook == "" {
-		return fmt.Errorf("dingtalk webhook is not configured (set dingtalk.webhook or SECURL_DINGTALK_WEBHOOK; or the owner can set security.link_via_agent: true to have the login link returned to the agent instead)")
+		return fmt.Errorf("dingtalk webhook is not configured (set dingtalk.webhook or SECURL_DINGTALK_WEBHOOK; for login links, configure zulip_links or security.link_via_agent: true)")
 	}
 	if d.Keyword != "" {
 		title = d.Keyword + " " + title

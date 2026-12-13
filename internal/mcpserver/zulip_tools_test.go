@@ -513,3 +513,21 @@ func TestZulipARefusedSendIsAuditedToo(t *testing.T) {
 		}
 	}
 }
+
+func TestZulipLinksKeepTeamAlertsOnTheExistingNotifier(t *testing.T) {
+	t.Setenv("SECURL_ZULIP_LINK_API_KEY", zlKey)
+	cfg := testConfig(t, t.TempDir())
+	cfg.ZulipLinks = &config.ZulipLinks{Site: zlSite, Email: zlEmail, UserID: 123}
+	team := &notes{}
+	// Any accidental DM is confined to the loopback interface.
+	_, s, err := New(cfg, Options{Notifier: team, Tunnels: noTunnels{}, ZulipHTTP: &http.Client{Transport: toFake{"127.0.0.1:0"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	if !s.announceRedis(t.Context(), config.Redis{Name: "dev"}, []string{"SET", "k", "v"}, "test") ||
+		!s.announceChange(t.Context(), config.Database{Name: "dev"}, "db", "example", "test", nil, nil) ||
+		len(team.all()) != 2 {
+		t.Fatal("link bot changed team alert delivery")
+	}
+}

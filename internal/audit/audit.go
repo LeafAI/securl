@@ -40,7 +40,7 @@ type Event struct {
 	Path         string   `json:"path,omitempty"`       // request: the path, never the query string
 	Status       int      `json:"status,omitempty"`     // request: the site's HTTP status
 	Bytes        int      `json:"bytes,omitempty"`      // request: size of the answer the site sent
-	Delivery     string   `json:"delivery,omitempty"`   // human_round: how the link reached the person, dingtalk | agent; never the link
+	Delivery     string   `json:"delivery,omitempty"`   // human_round: how the link reached the person, dingtalk | zulip | agent; never the link
 	Keys         []string `json:"keys,omitempty"`       // session_close_*: the names of the sessions (a site, or db://target), never anything they hold
 	Count        int      `json:"count,omitempty"`      // session_close_*, telegram_read: how many sessions, or messages
 	Bot          string   `json:"bot,omitempty"`        // telegram_*: the bot's name in the configuration (never its token)

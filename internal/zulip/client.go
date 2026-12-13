@@ -1,5 +1,5 @@
 // Package zulip is the part of Zulip's REST API that securl needs: who a bot is, the newest messages of a channel, and a message sent
-// to a channel. The server is fixed by the owner and every request goes to it and nowhere else: the bot's key is sent in the
+// to a channel or one person. The server is fixed by the owner and every request goes to it and nowhere else: the bot's key is sent in the
 // Authorization header, so a redirect is never followed and no error is made from what a server or a transport said.
 package zulip
 
@@ -87,6 +87,27 @@ func ParseSite(raw string, allowInsecure bool) (string, error) {
 		return "", errors.New("site: that is an address on this machine or its network, which is not a Zulip server to send a key to")
 	}
 	return u.Scheme + "://" + u.Host, nil
+}
+
+// maxKeyRunes bounds what a person can paste. A Zulip API key is 32 characters; a longer paste is something else.
+const (
+	minKeyRunes = 20
+	maxKeyRunes = 128
+)
+
+// ValidAPIKey checks the format shared by vault-backed bots and the link bot.
+// Only the Zulip server can verify that the key belongs to the bot.
+func ValidAPIKey(k string) bool {
+	n := len(k)
+	if n < minKeyRunes || n > maxKeyRunes {
+		return false
+	}
+	for _, r := range k {
+		if r > '~' || r <= ' ' || r == '/' || r == ':' {
+			return false
+		}
+	}
+	return true
 }
 
 // New makes a client for a server, as the bot with this email and key.
@@ -304,14 +325,26 @@ func (c *Client) Read(ctx context.Context, q ReadQuery) (ReadResult, error) {
 
 // Send posts a message to a channel, under a topic, and returns its id.
 func (c *Client) Send(ctx context.Context, channel, topic, content string) (int64, error) {
-	b, err := c.do(ctx, http.MethodPost, "/api/v1/messages", nil, url.Values{"type": {"channel"}, "to": {channel}, "topic": {topic}, "content": {content}})
+	return c.send(ctx, url.Values{"type": {"channel"}, "to": {channel}, "topic": {topic}, "content": {content}})
+}
+
+// SendDirect sends to one user ID. Channel names and group DMs cannot be supplied here.
+func (c *Client) SendDirect(ctx context.Context, userID int64, content string) (int64, error) {
+	if userID <= 0 {
+		return 0, errors.New("zulip: a positive user ID is required")
+	}
+	return c.send(ctx, url.Values{"type": {"direct"}, "to": {fmt.Sprintf("[%d]", userID)}, "content": {content}})
+}
+
+func (c *Client) send(ctx context.Context, form url.Values) (int64, error) {
+	b, err := c.do(ctx, http.MethodPost, "/api/v1/messages", nil, form)
 	if err != nil {
 		return 0, err
 	}
 	var v struct {
 		ID int64 `json:"id"`
 	}
-	if json.Unmarshal(b, &v) != nil {
+	if json.Unmarshal(b, &v) != nil || v.ID <= 0 {
 		return 0, fmt.Errorf("%w: it did not say the message's id", ErrRefused)
 	}
 	return v.ID, nil

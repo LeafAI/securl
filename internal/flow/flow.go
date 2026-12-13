@@ -1,4 +1,4 @@
-// Package flow runs one login request end to end: key, API server, tunnel, DingTalk message(s),
+// Package flow runs one login request end to end: key, API server, tunnel, link message(s),
 // human rounds, and the site driver's login.
 package flow
 
@@ -91,7 +91,7 @@ type Config struct {
 	// 10 s): enough for the page's next poll to read the outcome. Every other ending closes the tunnel at once.
 	OutcomeCap time.Duration
 	// Unlock, when set, is the long-period factor: the secret parameters of every link (site, tunnel address, one-shot
-	// password) are encrypted in the DingTalk message and the person needs its code to read them in the page.
+	// password) are encrypted in the link message and the person needs its code to read them in the page.
 	Unlock CodeSource
 	// Seal, when set, is the short-period factor: the page seals the credential with its code before anything leaves
 	// the browser, and the server opens it with the code it computes itself.
@@ -112,7 +112,7 @@ type Config struct {
 	// Admit, when set, is asked before a NEW flow bothers a human (a request that joins a running flow is
 	// not asked again). A non-nil error refuses the flow: Start returns it already finished with that error.
 	Admit func(d site.Driver, base *url.URL, reason string) error
-	// OnRound, when set, is told once per human round (login, totp, ...) after its DingTalk message was
+	// OnRound, when set, is told once per human round (login, totp, ...) after its link message was
 	// sent. A replacement link after a tunnel restart is the same round and is not reported again.
 	OnRound func(f *Flow, mode string, round int)
 }

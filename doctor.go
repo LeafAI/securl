@@ -25,12 +25,12 @@ import (
 )
 
 // runDoctor checks the local setup. Flags: -config, -tunnel (really start each tunnel provider),
-// -send (post a test message to DingTalk).
+// -send (test the configured link bot).
 func runDoctor(args []string) int {
 	fs := flag.NewFlagSet("doctor", flag.ExitOnError)
 	cfgPath := fs.String("config", config.DefaultPath(), "config file")
 	doTunnel := fs.Bool("tunnel", false, "start each configured tunnel provider and fetch a page through it")
-	doSend := fs.Bool("send", false, "send a test message through the DingTalk robot")
+	doSend := fs.Bool("send", false, "send a test message through the configured link bot")
 	siteURL := fs.String("site", "", "inspect a site (no credentials): picks the driver like the tools do and reports what it will do")
 	siteName := fs.String("site-name", "", "driver to use with -site (default: from aliases / the host name)")
 	doTelegram := fs.Bool("telegram", false, "check that api.telegram.org can be reached the way securl will reach it (through telegram.proxy, if set)")
@@ -63,13 +63,24 @@ func runDoctor(args []string) int {
 		report(true, "config", *cfgPath)
 	}
 
+	var sender notify.Sender
+	route := "dingtalk"
 	switch {
+	case cfg.ZulipLinks != nil:
+		route = "zulip"
+		sender, err = notify.NewZulipLinks(*cfg.ZulipLinks, nil)
+		if err != nil {
+			report(false, "zulip links", err.Error())
+		} else {
+			report(true, "zulip links", fmt.Sprintf("direct messages to user %d", cfg.ZulipLinks.UserID))
+		}
 	case cfg.DingTalk.Webhook != "":
+		sender = &notify.DingTalk{Webhook: cfg.DingTalk.Webhook, Secret: cfg.DingTalk.Secret, Keyword: cfg.DingTalk.Keyword, Mobiles: cfg.DingTalk.Mobiles}
 		report(true, "dingtalk webhook", "configured")
 	case cfg.Security.LinkViaAgent:
 		report(true, "dingtalk webhook", "not configured: security.link_via_agent is on, so login links are returned to the agent to show you (no message from securl is sent)")
 	default:
-		report(false, "dingtalk webhook", "missing: run `securl config init` (or set dingtalk.webhook / SECURL_DINGTALK_WEBHOOK, or set security.link_via_agent: true)")
+		report(false, "dingtalk webhook", "missing: configure zulip_links or run `securl config init` (or set dingtalk.webhook / SECURL_DINGTALK_WEBHOOK, or set security.link_via_agent: true)")
 	}
 	if _, err := url.Parse(cfg.Web.PageURL); err != nil {
 		report(false, "web.page_url", err.Error())
@@ -120,17 +131,19 @@ func runDoctor(args []string) int {
 	if *doData {
 		doctorDataReach(ctx, cfg, report)
 	}
-	if *doSend {
-		d := &notify.DingTalk{Webhook: cfg.DingTalk.Webhook, Secret: cfg.DingTalk.Secret, Keyword: cfg.DingTalk.Keyword, Mobiles: cfg.DingTalk.Mobiles}
-		err := notify.WithLocalOrigin(d).Markdown(ctx, "securl doctor", "### securl doctor\n\nThis is a test message from `securl doctor`. No action needed.")
+	if *doSend && sender == nil && cfg.ZulipLinks == nil && cfg.Security.LinkViaAgent {
+		report(false, "test message", "agent delivery has no link bot to test")
+	}
+	if *doSend && sender != nil {
+		err := notify.WithLocalOrigin(sender).Markdown(ctx, "securl doctor", "### securl doctor\n\nThis is a test message from `securl doctor`. No action needed.")
 		if err != nil {
-			report(false, "dingtalk test message", err.Error())
+			report(false, route+" test message", err.Error())
 		} else {
-			report(true, "dingtalk test message", "sent; check the chat")
+			report(true, route+" test message", "sent; check the chat")
 		}
 	}
 	if !*doTunnel || !*doSend || *siteURL == "" {
-		fmt.Println("[note] add -tunnel to test the tunnel providers, -send to test DingTalk, -site <url> to inspect a site")
+		fmt.Println("[note] add -tunnel to test the tunnel providers, -send to test the link bot, -site <url> to inspect a site")
 	}
 	if bad > 0 {
 		return 1

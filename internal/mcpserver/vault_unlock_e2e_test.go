@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -34,6 +35,11 @@ type unlockEnv struct {
 func unlockSetup(t *testing.T, tweak func(*config.Config)) *unlockEnv {
 	t.Helper()
 	browsertest.Require(t)
+	return lockedServer(t, tweak, nil)
+}
+
+func lockedServer(t *testing.T, tweak func(*config.Config), zulipHTTP *http.Client) *unlockEnv {
+	t.Helper()
 	dir := t.TempDir()
 	if err := web.WriteTo(dir); err != nil {
 		t.Fatal(err)
@@ -54,7 +60,7 @@ func unlockSetup(t *testing.T, tweak func(*config.Config)) *unlockEnv {
 	}
 	v.Lock()
 	rec := &recorder{}
-	srv, app, err := mcpserver.New(cfg, mcpserver.Options{Notifier: rec, Tunnels: localTunnels{}, Log: func(string, ...any) {}, Vault: v})
+	srv, app, err := mcpserver.New(cfg, mcpserver.Options{Notifier: rec, ZulipHTTP: zulipHTTP, Tunnels: localTunnels{}, Log: func(string, ...any) {}, Vault: v})
 	if err != nil {
 		t.Fatal(err)
 	}

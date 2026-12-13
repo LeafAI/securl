@@ -46,7 +46,7 @@ const (
 // Hints are the text of ToolError.Hint that tells an agent which tool to call next.
 const (
 	archerySessionHint = "Call " + toolSessionOpen + " with force_refresh=true, then retry."
-	unlockHintLocked   = "Call " + toolVaultUnlock + ": the user gets a DingTalk link and types the vault passphrase on that page. The agent never sees it."
+	unlockHintLocked   = "Call " + toolVaultUnlock + ": the user gets a protected link and types the vault passphrase on that page. The agent never sees it."
 	unlockHintNone     = "Ask the user to run `securl vault init` once and choose a passphrase of at least 16 characters."
 )
 

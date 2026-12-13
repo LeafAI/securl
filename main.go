@@ -1,5 +1,5 @@
 // Command securl is an MCP server that sends authenticated HTTP requests to internal websites on behalf of an AI agent.
-// A person types the credential once, through a DingTalk-delivered link; the credentials stay in an encrypted vault, are
+// A person types the credential once, through a protected link; the credentials stay in an encrypted vault, are
 // put into each request here, and are removed from the answer, so the agent never holds a cookie, a token or a password.
 //
 // Usage:
@@ -12,7 +12,7 @@
 //	securl <group> <command> ... run one tool from the command line (securl session open --url ...; see securl help)
 //	securl version               print the version
 //	securl page [dir]            write the static login page (to open locally instead of GitHub Pages)
-//	securl doctor [-tunnel] [-send]  check the setup, try the tunnel providers, send a test DingTalk message
+//	securl doctor [-tunnel] [-send]  check the setup, try the tunnel providers, send a test message
 //	securl config <command>      guided, validated editing of the config file (init, site add, set, show, ...)
 //	securl vault <command>       make the vault that holds every secret (init), look at it (status), change its passphrase (passwd)
 package main
@@ -57,7 +57,7 @@ func main() {
 		for _, line := range web.Checksums() {
 			fmt.Println("  " + line)
 		}
-		fmt.Printf("wrote the login page to %s\nOpen %s/index.html in a browser, then paste the link from DingTalk\n"+
+		fmt.Printf("wrote the login page to %s\nOpen %s/index.html in a browser, then paste the link from DingTalk or Zulip\n"+
 			"(or set web.page_url to file://%s/index.html so links point at this copy).\n", abs, abs, abs)
 		return
 	}

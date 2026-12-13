@@ -6,7 +6,7 @@ description: Install, update, set up and use the securl MCP server, which lets a
 # securl
 
 securl is an MCP server that sits between an agent and sites that need a person to log in. A person types the
-credential once, on a page opened from a DingTalk link. The agent never holds a password, cookie or token: it sends
+credential once, on a page opened from a protected link. The agent never holds a password, cookie or token: it sends
 requests through the `request` tool, and securl adds the credentials on the way out and removes them from the answer.
 
 **The one rule: never ask the user for a password, a TOTP code or the vault passphrase in the chat, and never pass one
@@ -259,7 +259,11 @@ securl doctor                          # everything should be [ok]; the vault sh
   the vault and removes the files.
 - `securl config init` needs a DingTalk custom robot (group settings, bots, add bot, custom). Use the signing secret
   (`dingtalk.secret`) or a keyword (`dingtalk.keyword`). Check with `securl doctor -send`.
-- No DingTalk robot (one user on their own machine): `securl config set security.link_via_agent true`. Login and unlock links
+- For Zulip DMs, the owner can skip the DingTalk wizard and set `zulip_links:` in `config.yaml` as shown in
+  `docs/OPERATING.md`. Use a dedicated generic bot, one numeric user ID and a private key file. Never ask for
+  the key in chat. The owner can test with `securl doctor -send` and restart securl. This route takes priority
+  over DingTalk and agent delivery, and is independent of the `zulip:` channel tools.
+- No link bot (one user on their own machine): `securl config set security.link_via_agent true`. Login and unlock links
   are then returned to you instead of being sent; see "Link in the answer" in section 4. A configured robot always wins.
 - Check the tunnels from the user's network: `securl doctor -tunnel`. Free providers come and go; put the ones that pass
   first with `securl config set tunnel.order pinggy,localhost.run`.
@@ -325,7 +329,7 @@ securl doctor                          # everything should be [ok]; the vault sh
   setting. Each change is checked before it is saved and the previous file is kept as `config.yaml.bak`.
 
 Optional hardening: `securl config totp init` makes two authenticator codes. The unlock code hides the site and tunnel
-address in the DingTalk link until the user types it; the sealing code (30 s) is mixed into the key that seals what is
+address in the protected link until the user types it; the sealing code (30 s) is mixed into the key that seals what is
 typed. 1Password supports periods up to 10 minutes. Check with `securl config totp status`.
 
 ## 4. Use it: the order of tool calls
@@ -336,8 +340,8 @@ The server starts **locked**. Follow this order and do not skip a step.
    is locked only `vault_status`, `vault_unlock`, `site_list` and `db_targets` answer (`db_targets` lists the targets without
    `has_session`: whether an account exists is the vault's to say); everything else answers `vault_locked`.
    - `not_initialized`: tell the user to run `securl vault init`. Nothing else works until then.
-2. `vault_unlock` when it is `locked`. The user gets a DingTalk link and types the passphrase on that page. (With no
-   DingTalk robot and `security.link_via_agent`, the `pending` answer carries the link instead: see "Link in the answer".) The call waits
+2. `vault_unlock` when it is `locked`. The user gets a protected link and types the passphrase on that page. (With no
+   link bot and `security.link_via_agent`, the `pending` answer carries the link instead: see "Link in the answer".) The call waits
    up to `max_block_seconds` and may return `pending`: call `vault_unlock` again (with `unlock_id` set to the returned
    `login_id`, or with no argument: it joins the same unlock and sends no second link). Repeat until `unlocked`.
 3. `site_list` shows which sites securl can handle and whether each needs a login; `session_list` shows which already have
@@ -385,10 +389,10 @@ Pending login, second-factor, vault-unlock and session-close results include `or
 When using a CLI daemon, they identify that daemon, not the CLI subprocess. The values are read locally; do not claim
 a different host based on the agent's reason, a target hostname or the tunnel address.
 
-DingTalk titles show the origin hostname and the body has **Request origin (securl host)**. For agent-delivered links,
+DingTalk titles show the origin hostname. Both DingTalk and Zulip messages include **Request origin (securl host)**. For agent-delivered links,
 show the `origin` metadata together with the unchanged link and page key code, as the returned `instruction` requires.
 CLI waiting output does the same on stderr. The metadata is also present when a pending request's link goes only to
-DingTalk; do not infer that a new `origin` field means the agent may retrieve a DingTalk-only link.
+DingTalk or Zulip. The `origin` field gives no access to a bot-delivered link.
 
 Only the host/account, process PID and OS/architecture are included, with bounded, normalized strings. No passwords,
 tokens, paths, machine IDs, IP lookup or environment dump is needed. `unknown` means host/account detection was
@@ -399,7 +403,7 @@ relocks the daemon's vault; do not restart it just to test a notification.
 
 ### Link in the answer
 
-With `security.link_via_agent` on and no DingTalk robot, a `pending` answer of `session_open`, `session_wait` or `vault_unlock`
+With `security.link_via_agent` on and no delivery bot, a `pending` answer of `session_open`, `session_wait` or `vault_unlock`
 carries `link`, `key_code` and `instruction`. Nothing was sent to anybody, so you are the only way the user gets the link:
 
 - Show the `link` to the user exactly as it is, say which site (or the vault) it is for and why you asked, and give them the
@@ -439,7 +443,7 @@ carries a credential. With no arguments (or only `-config`), `securl` is still t
 
 - **Never ask the user for the vault passphrase, and never put it in a command, a pipe or the environment.** In a terminal the
   command asks for it itself, in a process of its own. With a daemon, or with no terminal (your own shell), nothing is typed: the
-  command opens the vault with a link for the user (DingTalk, or on standard error with `security.link_via_agent`) and waits. Tell
+  command opens the vault with a link for the user (DingTalk, Zulip, or on standard error with `security.link_via_agent`) and waits. Tell
   the user to watch for it.
 - The name of a command is the name of its tool: `session_open` is `securl session open`, `archery_run_sql` is `securl archery
   run-sql`. `securl <group> <command> --help` prints its flags; **a flag is the name of the tool's field with `-` for `_`**
@@ -606,7 +610,7 @@ carries a credential. With no arguments (or only `-config`), `securl` is still t
 `securl daemon` is a long-running server that the commands share: the vault is unlocked once, and a session one command makes
 is there for the next. `securl daemon status` says whether one runs. Commands use it on their own; `--no-daemon` runs one alone.
 
-- A locked daemon is opened by link (DingTalk, or `security.link_via_agent`): the user types the passphrase on the page.
+- A locked daemon is opened by link (Zulip, DingTalk, or `security.link_via_agent`): the user types the passphrase on the page.
   `securl unlock` asks for that and waits; run it when a command answered `vault_locked` and the user is at their desk.
   **Never pass a passphrase to a command to open a daemon: there is no way to, by design.**
 - Do not start a daemon on your own, and do not run `securl daemon install`: on a Mac it writes `/Library/LaunchAgents` and needs
@@ -814,7 +818,7 @@ send), so never say you have read one, and do not look for another way to.
 | `bad_confirmation` | the confirmation word was wrong three times; nothing was closed | ask the user whether they want the sessions closed |
 | `host_not_allowed` | outside `security.allowed_hosts`, or one of this machine's own addresses | ask the user to change the setting; do not try other spellings |
 | `tunnel_unavailable` | no tunnel carried traffic | the user runs `securl doctor -tunnel` |
-| `notify_failed` | DingTalk refused the message, or there is no webhook | the user runs `securl doctor -send`, or sets `security.link_via_agent true` if there is no robot |
+| `notify_failed` | The selected link bot failed or is missing | the user runs `securl doctor -send`, or sets `security.link_via_agent true` if there is no robot |
 | `site_unreachable` | the site could not be contacted | network, VPN or the `roots` path |
 | `unknown_target` / `database_not_allowed` | a database or target name that is not configured | `db_targets`; use a name it lists |
 | `chat_not_writable` / `chat_not_readable` | the owner switched sending or reading off for that chat | do not look for another way; tell the user |

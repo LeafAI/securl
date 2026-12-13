@@ -242,6 +242,9 @@ func TestARedirectIsNeverFollowed(t *testing.T) {
 	if _, err := c.Me(context.Background()); err == nil {
 		t.Error("a redirect was taken as an answer")
 	}
+	if _, err := c.SendDirect(t.Context(), 123, "private link"); err == nil {
+		t.Error("a redirected DM was accepted")
+	}
 	if hit != 0 {
 		t.Errorf("the redirect was followed %d times, with the key", hit)
 	}
@@ -317,5 +320,24 @@ func TestAnAnswerLargerThanTheBoundIsRefusedAndNotReadToTheEnd(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	if n := written.Load(); n > 40<<20 {
 		t.Errorf("%d MiB of an answer were taken before the bound was applied", n>>20)
+	}
+}
+
+// Each character that can break a header or a path is refused on its own: a key is sent as the password of an HTTP Basic header, where a
+// colon would end the user name, and a slash or a non-ASCII letter is never part of one.
+func TestEachCharacterThatCannotBePartOfAKeyIsRefusedOnItsOwn(t *testing.T) {
+	good := strings.Repeat("a", 32)
+	for name, k := range map[string]string{"slash": good[:16] + "/" + good[16:], "colon": good[:16] + ":" + good[16:], "non-ascii": good[:16] + "é" + good[16:], "emoji": good[:16] + "🙂" + good[16:], "tab": good[:16] + "\t" + good[16:], "nul": good[:16] + "\x00" + good[16:]} {
+		if ValidAPIKey(k) {
+			t.Errorf("%s is accepted in a key", name)
+		}
+	}
+	for _, k := range []string{good, strings.Repeat("Ab3_-", 8), strings.Repeat("a", minKeyRunes), strings.Repeat("a", maxKeyRunes)} {
+		if !ValidAPIKey(k) {
+			t.Errorf("%q was refused", k)
+		}
+	}
+	if ValidAPIKey(strings.Repeat("a", minKeyRunes-1)) || ValidAPIKey(strings.Repeat("a", maxKeyRunes+1)) {
+		t.Error("the length bounds are off by one")
 	}
 }

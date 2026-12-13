@@ -7,7 +7,7 @@ var mdReplacer = strings.NewReplacer(
 	"<", "&lt;", ">", "&gt;", "#", "\\#", "|", "\\|", "!", "\\!",
 )
 
-// Escape makes agent-supplied text safe to embed in a DingTalk markdown message: it is flattened to
+// Escape makes agent-supplied text safe to embed in a bot markdown message: it is flattened to
 // one line, truncated to max runes and stripped of markdown syntax so it cannot add links or formatting.
 func Escape(s string, max int) string {
 	s = strings.Join(strings.Fields(s), " ")

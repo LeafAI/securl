@@ -13,11 +13,11 @@
 <body>
 <main>
   <h1 id="title">Login</h1>
-  <p class="sub" id="sub">What you type is encrypted in this page, with the key from your DingTalk link, before it leaves your browser.</p>
+  <p class="sub" id="sub">What you type is encrypted in this page, with the key from your protected link, before it leaves your browser.</p>
   <noscript><p class="bad">This page needs JavaScript to encrypt your input. Enable it and reload.</p></noscript>
 
   <section id="paste" hidden>
-    <label for="link">Paste the login link from DingTalk</label>
+    <label for="link">Paste the login link from DingTalk or Zulip</label>
     <textarea id="link" rows="4" spellcheck="false" autocomplete="off"></textarea>
     <div class="row"><button class="primary" id="use-link" type="button">Continue</button></div>
   </section>
@@ -25,7 +25,7 @@
   <section id="unlock" hidden>
     <div class="verify">
       <p><strong>Check before typing anything.</strong> This code must be identical to the key code in the
-      DingTalk message that brought you here. If it differs or there is no such message, close this page.</p>
+      link message that brought you here. If it differs or there is no such message, close this page.</p>
       <p class="code" id="u-code"></p>
     </div>
     <p>The details of this login (which site, where to send the answer) are encrypted in the link. Type the
@@ -38,9 +38,9 @@
   <section id="main" hidden>
     <div class="verify">
       <p><strong>Check before typing anything.</strong> This code must be identical to the key code in the
-      DingTalk message that brought you here. If it differs or there is no such message, close this page.</p>
+      link message that brought you here. If it differs or there is no such message, close this page.</p>
       <p class="code" id="d-code"></p>
-      <label><input type="checkbox" id="verified"> <span>I compared the code with the DingTalk message</span></label>
+      <label><input type="checkbox" id="verified"> <span>I compared the code with the link message</span></label>
     </div>
     <dl>
       <dt>Site</dt><dd id="d-site"></dd>
