@@ -294,6 +294,9 @@ func (cl *closer) finish(r *closeReq, sc closeScope, res flow.Result) {
 	var rj *flow.RejectedError
 	switch {
 	case res.Err == nil:
+		// Peek needs both the cached token and, for remembered sessions, a valid grant.
+		// Revoking the grant or removing the cache entry first would hide the token.
+		r.notRevoked = cl.revokeAtTheSites(r.keys)
 		for _, key := range r.keys {
 			if _, err := remember.Load(cl.s.vault, key); err != nil {
 				continue
@@ -307,7 +310,6 @@ func (cl *closer) finish(r *closeReq, sc closeScope, res flow.Result) {
 			cl.s.audit.Record(audit.Event{Event: "credential_revoked", Host: key})
 		}
 		r.removed = cl.c.cache.RemoveKeys(r.keys)
-		r.notRevoked = cl.revokeAtTheSites(r.keys)
 		if sc.base != nil {
 			r.removed += cancelPending(cl.c, sc)
 		}
