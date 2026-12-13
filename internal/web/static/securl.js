@@ -624,19 +624,24 @@
         cache: 'no-store', referrerPolicy: 'no-referrer', credentials: 'omit', redirect: 'error',
       });
     } catch (e) {
-      // The browser only says "Failed to fetch". The usual cause is that this link points at a tunnel that has since been
-      // replaced: the person is sent a new link, and the old one reaches nothing. It can also be that the answer got
-      // through and only the reply was lost, so the page does not claim that nothing arrived. Sending again is safe either
-      // way: a round accepts one answer, and the server refuses a second one.
-      throw new Error('Could not reach the login server. This link may be out of date: the connection is replaced when it ' +
-        'drops. Open the newest link in DingTalk or Zulip and try again. If the AI agent ' +
-        'has already told you that it is done, there is nothing more to do.');
+      throw staleLinkError();
+    }
+    // A replaced tunnel may reach a different server or a gateway with no upstream.
+    if (resp.status === 404 || resp.status === 502) {
+      throw staleLinkError();
     }
     if (!resp.ok) {
       let detail = '';
       try { detail = String((await resp.json()).error || '').slice(0, 120); } catch (e) { /* ignore */ }
       throw new Error('The login server refused the submission (' + resp.status + (detail ? ': ' + detail : '') + ').');
     }
+  }
+
+  // The answer may have arrived even if the reply was lost. Never retry automatically.
+  function staleLinkError() {
+    return new Error('Could not reach the login server. This link may be out of date. ' +
+      'If the AI agent has already told you that it is done, there is nothing more to do. ' +
+      'Otherwise, open the newest link in DingTalk or Zulip and try again.');
   }
 
   const POLL_MS = 1500;
