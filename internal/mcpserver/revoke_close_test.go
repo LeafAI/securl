@@ -10,7 +10,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/LeafAI/securl/internal/remember"
 	"github.com/LeafAI/securl/internal/site"
 	"github.com/LeafAI/securl/internal/site/hcvault"
 )
@@ -69,7 +71,7 @@ func closeWithVault(t *testing.T, up *revokeSite) (*closeEnv, string) {
 	site.Replace(d)
 	t.Cleanup(func() { site.Replace(gaDriver{}) })
 	e := closeSetupWithClient(t, up.Client(), nil)
-	if err := e.app.SeedVaultSession(up.URL, "vault-test", closeTok); err != nil {
+	if err := e.app.SeedVaultSession(up.URL, "vault-test", closeTok, nil); err != nil {
 		t.Fatal(err)
 	}
 	return e, up.URL
@@ -110,6 +112,33 @@ func TestClosingAVaultSessionEndsTheTokenAtVaultAndNotBefore(t *testing.T) {
 	}
 	if up.alive[closeTok] {
 		t.Error("the token still works at Vault after its session was closed")
+	}
+}
+
+func TestConfirmedCloseRevokesVaultTokenAndRememberedGrant(t *testing.T) {
+	up := newRevokeSite(t)
+	e, addr := closeWithVault(t, up)
+	u, _ := url.Parse(addr)
+	d := vaultDriverFor(t, u)
+	binding, err := remember.BindingOf(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := remember.Record{Site: d.Name(), Binding: binding, Username: "alice", Password: "test-only"}
+	grant, err := remember.EnrollApproved(e.v, addr, rec, nil, false, time.Now(), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.app.SeedVaultSession(addr, d.Name(), closeTok, grant); err != nil {
+		t.Fatal(err)
+	}
+	done := confirmClose(t, e, map[string]any{"url": addr})
+	if done["removed"] != float64(1) || done["not_revoked"] != nil || len(up.wasRevoked()) != 1 {
+		t.Error("confirmed close must revoke the token and remove the local session")
+	}
+	saved, err := remember.Load(e.v, addr)
+	if err != nil || saved.Valid(time.Now()) {
+		t.Error("the credential must remain saved with its grant revoked")
 	}
 }
 
@@ -160,7 +189,7 @@ func TestAFailedRevokeStillClosesTheSessionAndSaysTheTokenWasNotEnded(t *testing
 			t.Errorf("the session is still there: %v", e.names(t))
 		}
 	}
-	if note, _ := done["not_revoked"].([]any); len(note) != 1 {
+	if note, _ := done["not_revoked"].([]any); len(note) != 1 || note[0] != strings.TrimPrefix(addr, "https://") {
 		t.Errorf("the answer does not say which token was not ended: %v", done)
 	}
 	if strings.Contains(fmt.Sprint(done), closeTok) {

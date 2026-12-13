@@ -5,6 +5,7 @@ import (
 	"net/url"
 
 	"github.com/LeafAI/securl/internal/dbsite"
+	"github.com/LeafAI/securl/internal/remember"
 	"github.com/LeafAI/securl/internal/site"
 )
 
@@ -38,7 +39,7 @@ func (s *Server) SeedDatabaseSession(target string) error {
 }
 
 // SeedVaultSession is SeedSession for a Vault site: the session holds a token, as a login makes it.
-func (s *Server) SeedVaultSession(rawURL, siteName, token string) error {
+func (s *Server) SeedVaultSession(rawURL, siteName, token string, grant *remember.Record) error {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return err
@@ -51,6 +52,10 @@ func (s *Server) SeedVaultSession(rawURL, siteName, token string) error {
 	if terr != nil {
 		return terr
 	}
-	k.cache.Put(u, d, &site.Session{Headers: map[string]string{"X-Vault-Token": token}})
+	sess := &site.Session{Headers: map[string]string{"X-Vault-Token": token}}
+	if grant != nil {
+		sess.ApprovalAt, sess.ApprovalID, sess.ApprovalDuration = grant.ApprovedAt, grant.Revision, grant.Duration
+	}
+	k.cache.Put(u, d, sess)
 	return nil
 }
