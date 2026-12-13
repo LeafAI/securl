@@ -643,9 +643,19 @@ Use the existing protected login page to enroll, replace or forget a site creden
 For a site with a valid session, request the same page with session_open and manage_credentials=true.
 Select **Remember credentials** to save the username and password. Select **Remember TOTP (optional)**
 separately to save a seed; both choices default off. A later TOTP challenge during enrollment offers the
-same optional choice, or a one-time code that is never saved. On successful credential replacement,
-leaving Remember TOTP unchecked removes the previously saved seed (unless opted in during the new
-challenge). Existing enrolled records do not require migration.
+same optional choice, or a one-time code that is never saved. When replacing a password, leave Remember TOTP unchecked to keep
+the seed on the same authentication binding. Use **Save or replace TOTP for this site** or **Remove TOTP
+from this site** to change only its authenticator. Existing records need no migration.
+
+Publish page version 5 together with the updated binary before using shared logins. Upgrade every process
+accessing the vault first. Older binaries cannot read a linked record. Choose **Share this saved login**
+(or **Create a shared login** on first sign-in) and name it. Choose **Use an existing shared login**
+on each other trusted site and enter the same name on the protected page. Check the destination and identity
+provider carefully. Linking allows that destination to receive the password. **Update shared username and
+password** validates the replacement at this site and requires fresh approval elsewhere. It does not change
+the upstream password. **Switch login for this site** can detach a site without losing its TOTP.
+Forgetting the last site erases the shared login. A rejected sign-in leaves the vault unchanged.
+
 An optional enrolled TOTP secret is the Base32 seed from the upstream account's authenticator setup, not a one-time
 code or securl's own link/seal factor. Password-only sites do not need a seed. CAPTCHA or one-time code
 challenges still require a person unless an applicable TOTP seed is saved. Generic and OAuth2 site

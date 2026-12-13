@@ -6,7 +6,7 @@
 // (parameter "t"), a code typed by the person (a long-period TOTP code from their authenticator) is stretched
 // (PBKDF2) and mixed into the AES key as well; the code itself is never sent anywhere.
 (function () {
-  const PAGE_VERSION = '4';
+  const PAGE_VERSION = '5';
   const $ = (id) => document.getElementById(id);
 
   // Refuse to run inside a frame (a hostile page could otherwise overlay or frame it).
@@ -32,6 +32,7 @@
       { name: 'remember_totp', label: 'Remember TOTP (optional)', type: 'checkbox', ac: 'off' },
       { name: 'totp_secret', label: 'Upstream TOTP setup secret (Base32)', type: 'password', ac: 'off', requires: 'remember_totp' },
       { name: 'code', label: 'One-time code (not saved)', type: 'password', ac: 'one-time-code', unless: 'remember_totp' }] },
+    shared_approval: { base: 'daily_approval', fields: [] },
     daily_approval: { label: 'Authorize agent access', fields: [] },
     login: { label: 'Sign in', fields: [
       { name: 'username', label: 'Username', type: 'text', ac: 'off' },
@@ -56,7 +57,7 @@
   // A field a driver adds is a plain name (a letter first) and never one that this page or the server already uses; the list is the
   // same as site.ReservedFieldNames on the server.
   const EXTRA_NAME = /^[a-z][a-z0-9_]{0,31}$/;
-  const RESERVED_NAMES = new Set(['username', 'password', 'remember', 'remember_totp', 'totp_secret', 'code', 'verifyvalue', 'confirm']);
+  const RESERVED_NAMES = new Set(['username', 'password', 'remember', 'remember_totp', 'totp_secret', 'code', 'verifyvalue', 'confirm', 'login_action', 'login_name']);
   const MODE_NAME = /^[a-z0-9_-]{1,32}$/;
 
   // baseOf is what a step shows: an extras step shows what its base step shows, and its extra fields follow.
@@ -319,6 +320,93 @@
     boxEl.hidden = false;
   }
 
+  // Only this trusted page defines the choices. The link supplies neither
+  // a shared login name nor a list of accounts to send to a new site.
+  function credentialMenu(mode) {
+    const menu = $('credential-menu');
+    menu.replaceChildren();
+    ctx.editFields = [];
+    const setup = mode === 'credential_setup' || mode === 'credential_replace';
+    if (!setup && mode !== 'daily_approval') return;
+    const shared = ctx.mode === 'shared_approval';
+    const label = document.createElement('label');
+    label.htmlFor = 'f-login_action';
+    label.textContent = setup ? 'Sign in with' : 'Manage access';
+    const choice = document.createElement('select');
+    choice.id = label.htmlFor;
+    choice.autocomplete = 'off';
+    choice.add(new Option(setup ? 'Username and password' : 'Approve this site', ''));
+    if (shared) {
+      choice.add(new Option('Update shared username and password', 'ROTATE'));
+    } else {
+      choice.add(new Option(setup ? 'Create a shared login' : 'Share this saved login', 'SHARE'));
+      choice.add(new Option('Use an existing shared login', 'JOIN'));
+    }
+    if (!setup) {
+      choice.add(new Option('Save or replace TOTP for this site', 'SET_TOTP'));
+      choice.add(new Option('Remove TOTP from this site', 'CLEAR_TOTP'));
+    }
+    const detail = document.createElement('div');
+    menu.append(label, choice, detail);
+    function field(name, title, type = 'password') {
+      const l = document.createElement('label');
+      const input = document.createElement('input');
+      input.id = l.htmlFor = 'f-' + name;
+      input.type = type;
+      input.autocomplete = 'off';
+      input.spellcheck = false;
+      input.setAttribute('autocapitalize', 'off');
+      l.textContent = title;
+      detail.append(l, input);
+      ctx.editFields.push({ name, label: title, type });
+    }
+    function update() {
+      const action = choice.value;
+      detail.replaceChildren();
+      ctx.editFields = [];
+      if (setup) {
+        for (const name of ['username', 'password']) {
+          const input = $('f-' + name);
+          input.disabled = input.hidden = input.labels[0].hidden = action === 'JOIN';
+          if (input.disabled) input.value = '';
+        }
+        const remember = $('f-remember');
+        if (remember) {
+          remember.checked = !!action;
+          remember.dispatchEvent(new Event('change'));
+        }
+      } else {
+        $('replace-credentials').hidden = $('forget-credentials').hidden = !!action;
+        $('submit').textContent = action ? 'Save and authorize' : 'Approve';
+      }
+      const note = document.createElement('p');
+      detail.append(note);
+      if (action === 'SHARE' || action === 'JOIN') {
+        note.textContent = action === 'JOIN'
+          ? 'The shared username and password will be sent to the sign-in destination shown above. Verify it before continuing. TOTP stays local to this site.'
+          : 'Choose a unique name in this vault. Only sites you explicitly link will share the username and password.';
+        field('login_name', 'Shared login name', 'text');
+      } else if (action === 'ROTATE') {
+        note.textContent = 'This changes the login for every linked site. Other sites will need fresh approval. Each keeps its TOTP.';
+        field('username', 'Shared username', 'text');
+        field('password', 'New shared password');
+      } else if (action === 'SET_TOTP') {
+        note.textContent = 'Save this authenticator setup secret in the vault for this site only. Your username and password stay the same.';
+        field('totp_secret', 'Upstream TOTP setup secret (Base32)');
+      } else if (action === 'CLEAR_TOTP') {
+        note.textContent = 'A fresh code may be required. This removes the saved secret after sign-in and leaves upstream two-factor authentication enabled.';
+      }
+    }
+    choice.addEventListener('change', update);
+    if (mode === 'credential_setup') $('f-remember').addEventListener('change', () => {
+      if (!$('f-remember').checked && choice.value) {
+        choice.value = '';
+        update();
+      }
+    });
+    update();
+  }
+
   function render() {
     $('paste').hidden = true;
     $('main').hidden = false;
@@ -356,7 +444,7 @@
       note.textContent = mode === 'daily_approval'
         ? 'Approve access for the duration shown above using saved credentials. Update or forget them if needed. Reject does not create or extend a grant. To end an existing grant, close the session or forget the credentials.'
         : (mode === 'credential_replace'
-          ? 'Replacing credentials saves your new username and password after successful sign-in. Select Remember TOTP only if you also want to save the authenticator setup secret. Otherwise the previous saved TOTP secret is removed after successful replacement.'
+          ? 'After sign-in this site will use the selected login. Enter a username and password for a private login. Leave Remember TOTP unchecked to keep the saved secret for the same authentication configuration. Select it to replace the secret.'
           : 'Remember credentials saves your username and password in the encrypted vault after successful sign-in. Remember TOTP is a separate optional choice: select it only if you want to save your authenticator setup secret. The first grant lasts for the duration shown above.');
       box.append(note);
     }
@@ -412,6 +500,8 @@
         update();
       }
     });
+    $('replace-credentials').textContent = ctx.mode === 'shared_approval' ? 'Switch login for this site' : 'Update username and password';
+    credentialMenu(mode);
     if (ctx.factorDigits > 0) {
       const l = document.createElement('label');
       l.htmlFor = 'f-seal-factor';
@@ -584,6 +674,8 @@
 
   function setBusy(on) {
     busy = on;
+    const choice = $('credential-menu').querySelector('select');
+    if (choice) choice.disabled = on;
     $('submit').disabled = on || !$('verified').checked;
     $('replace-credentials').disabled = $('forget-credentials').disabled = on || !$('verified').checked;
     $('reject').disabled = on;
@@ -608,8 +700,21 @@
     let reason = '';
     if (action === 'submit') {
       if (!$('verified').checked) return;
-      if (ctx.mode === 'daily_approval') fields.confirm = decision;
-      for (const f of ctx.fields) {
+      const edit = $('credential-menu').querySelector('select')?.value || '';
+      if (ctx.mode === 'daily_approval' || ctx.mode === 'shared_approval') {
+        fields.confirm = decision === 'APPROVE' && edit ? edit : decision;
+        if (fields.confirm === 'SET_TOTP') fields.remember_totp = 'yes';
+        const warnings = {
+          CLEAR_TOTP: 'Remove the saved TOTP secret for this site?',
+          ROTATE: 'Change the username and password for all linked sites?',
+          JOIN: 'Send the shared login to the sign-in destination shown above?'
+        };
+        if (warnings[fields.confirm] && !window.confirm(warnings[fields.confirm])) return;
+      } else if (edit) {
+        fields.login_action = edit;
+        if (edit === 'JOIN' && !window.confirm('Send the shared login to the sign-in destination shown above?')) return;
+      }
+      for (const f of ctx.fields.concat(ctx.editFields)) {
         const input = $('f-' + f.name);
         if (input.disabled) continue;
         if (f.type === 'checkbox') {
@@ -623,6 +728,10 @@
           return;
         }
         if (v !== '' || !f.optional) fields[f.name] = v;
+      }
+      if (edit && fields.login_name && !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/.test(fields.login_name)) {
+        say('Use 1–64 letters, digits, dots, dashes or underscores. Start with a letter or digit.', 'bad');
+        return;
       }
       if (ctx.mode === 'credential_totp' && (!!fields.totp_secret?.trim() === !!fields.code?.trim())) {
         say('Enter either the setup secret or a one-time code, not both.', 'bad');

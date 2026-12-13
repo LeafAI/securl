@@ -129,7 +129,9 @@ right but the server could not open: a TOTP factor is on and its secret is missi
 ## 1. `session_open`
 
 Open a session on a website. May ask the human (DingTalk) for one or more rounds (e.g. the `login` step, then `totp`).
-The agent never sees the password. Enrolled websites ask for a `daily_approval` round and renew sessions during the fixed authorization grant (security.credential_authorization_ttl, default 24h). Enrollment takes place on the existing protected web page: the human selects Remember credentials to save the password, and separately selects Remember TOTP (optional) if they want to save the upstream TOTP setup secret. Both choices default off. Password-only accounts do not need a seed. CAPTCHA and one-time codes without an enrolled seed require fresh human input and are never saved. Credentials are saved only after a successful login, which starts the first grant. The agent never supplies credentials.
+The agent never sees the password. Enrolled websites ask for a `daily_approval` or `shared_approval` round and renew sessions during the fixed authorization grant (security.credential_authorization_ttl, default 24h). Enrollment takes place on the existing protected web page: the human selects Remember credentials to save the password, and separately selects Remember TOTP (optional) if they want to save the upstream TOTP setup secret. Both choices default off. Password-only accounts do not need a seed. CAPTCHA and one-time codes without an enrolled seed require fresh human input and are never saved. Credentials are saved only after a successful login, which starts the first grant. The agent never supplies credentials.
+Use `manage_credentials: true` for shared login and per-site TOTP updates. Only the person on the protected page
+can name or link a login. Other sites require fresh approval after a shared password change.
 
 Input
 ```jsonc
@@ -154,7 +156,7 @@ Output (`oneOf` by `status`)
 
 // status = "pending"
 { "status":"pending", "login_id":"lg_3f9a...", "site":"gitlab",
-  "waiting_for":"login" | "totp" | "custom" | "credential_setup" | "credential_setup_x" | "credential_replace" | "credential_replace_x" | "credential_totp" | "daily_approval",      // the current round
+  "waiting_for":"login" | "totp" | "custom" | "credential_setup" | "credential_setup_x" | "credential_replace" | "credential_replace_x" | "credential_totp" | "daily_approval" | "shared_approval",      // the current round
   "round":1, "expires_at":"2026-10-10T08:10:00Z", // when the human link stops working
   "next_tool":"session_wait",
   "link":"https://...#...", "key_code":"8885 4F38 DA77 58C0", "instruction":"..." }   // only with link_via_agent, see below
@@ -244,7 +246,7 @@ last moment, for the one request that is going out (a request refused first make
 another), and is scrubbed from what the site answers. It is made only while the person's approval is in force. The agent cannot send
 the header itself (`X-Ga-Code` is refused). The audit log says a request carried a code (`second_factor`), never the code.
 - **No seed was saved**: `second_factor_required`, with nothing sent. Only the person can fix it: `session_open` with
-  `manage_credentials=true`, ticking Remember credentials and Remember TOTP and giving the authenticator's setup secret.
+  `manage_credentials=true`, choosing **Save or replace TOTP for this site** for a saved login, or Remember credentials and Remember TOTP for a new one.
 - **The approval ran out**: nothing is sent, and the answer is the usual one for an expired grant (`session_expired`), which the
   person answers on the page that already exists for it (`daily_approval`); there is no new page and no new question.
 - **The site refused the code**: that request's answer is returned as it is, and from then on `second_factor_refused` is the answer, with

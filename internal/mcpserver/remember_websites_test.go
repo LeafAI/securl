@@ -317,3 +317,75 @@ func TestRememberedOAuth2Website(t *testing.T) {
 		t.Fatal("changed identity provider accepted", out)
 	}
 }
+
+// The mock KubeSphere accepts the GitLab login but has no authenticator.
+// Rotation in another vault handle must fence even a still-valid bearer token.
+func TestKubeSphereJoinsSavedLogin(t *testing.T) {
+	var rotated atomic.Bool
+	var count atomic.Int32
+	fake := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/kapis/config.kubesphere.io/v1alpha2/configs/oauth":
+			fmt.Fprint(w, `{"identityProviders":[]}`)
+		case "/oauth/token":
+			r.ParseForm()
+			want := "first"
+			if rotated.Load() {
+				want = "second"
+			}
+			if r.PostForm.Get("username") != "alice" || r.PostForm.Get("password") != want {
+				http.Error(w, "invalid", 401)
+				return
+			}
+			count.Add(1)
+			fmt.Fprint(w, `{"access_token":"synthetic-local-token","expires_in":3600}`)
+		case "/kapis/resources.kubesphere.io/v1alpha2/namespaces":
+			fmt.Fprint(w, `{}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer fake.Close()
+	var dir string
+	e := setupWithClient(t, fake.Client(), func(c *config.Config) { dir = c.Vault.Dir })
+	v := vault.New(dir)
+	if err := v.Unlock("correct horse battery staple"); err != nil {
+		t.Fatal(err)
+	}
+	const source = "https://localhost/gitlab"
+	git := remember.Record{Site: "gitlab", Username: "alice", Password: "first", Secret: []byte("12345678901234567890")}
+	if err := git.Share("office"); err != nil {
+		t.Fatal(err)
+	}
+	if err := remember.Enroll(v, source, git); err != nil {
+		t.Fatal(err)
+	}
+	open := func(round int, mode, values string) {
+		t.Helper()
+		out, bad := e.call(t, "session_open", map[string]any{"url": fake.URL, "site": "kubesphere"})
+		if bad || out["waiting_for"] != mode || count.Load() != int32(round-1) {
+			t.Fatalf("expected %s before login, got %v", mode, out)
+		}
+		human(t, e.rec.wait(t, round), e.dir, "submit", values, "")
+		out, bad = e.call(t, "session_wait", map[string]any{"login_id": out["login_id"], "max_block_seconds": 20})
+		if bad || out["status"] != "ok" || count.Load() != int32(round) {
+			t.Fatal("login failed", out)
+		}
+		saved, err := remember.Load(v, fake.URL)
+		if err != nil || saved.Group != "office" || len(saved.Secret) != 0 || !saved.Valid(time.Now()) {
+			t.Fatal("invalid destination record", err)
+		}
+	}
+	open(1, "credential_setup", `{"login_action":"JOIN","login_name":"office"}`)
+	old, err := remember.Load(v, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := *old
+	next.Password = "second"
+	if _, err := remember.EnrollApproved(v, source, next, old, false, time.Now(), remember.Lifetime); err != nil {
+		t.Fatal(err)
+	}
+	rotated.Store(true)
+	open(2, "shared_approval", `{}`)
+}

@@ -165,7 +165,7 @@ type RequestGuard interface {
 // ReservedFieldNames are what securl's own pages and rounds use, and so what an extra field may not be called.
 var ReservedFieldNames = map[string]bool{
 	"username": true, "password": true, "remember": true, "remember_totp": true, "totp_secret": true, "code": true,
-	"verifyvalue": true, "confirm": true,
+	"verifyvalue": true, "confirm": true, "login_action": true, "login_name": true,
 }
 
 // Configurable drivers accept per-site options from the `site_options:` config section.

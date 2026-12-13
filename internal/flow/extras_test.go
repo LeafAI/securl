@@ -36,7 +36,7 @@ func TestTheMessageSaysWhatEachExtrasStepAsks(t *testing.T) {
 }
 
 func TestTheExtrasStepsAreManagedStepsSoTheyShowTheGrant(t *testing.T) {
-	for _, mode := range []string{"daily_approval", "credential_setup", "credential_replace", "credential_totp", web.ModeSetupExtras, web.ModeReplaceExtras} {
+	for _, mode := range []string{"daily_approval", "shared_approval", "credential_setup", "credential_replace", "credential_totp", web.ModeSetupExtras, web.ModeReplaceExtras} {
 		if !managedStep(mode) {
 			t.Errorf("%s shows no grant: a step that saves credentials must say for how long it authorizes", mode)
 		}
@@ -56,7 +56,7 @@ func TestTheExtrasOfARoundAreTheLinkFieldsOfTheStepsThatTakeThemAndNoOthers(t *t
 			t.Errorf("%s: %+v", mode, got)
 		}
 	}
-	for _, mode := range []string{"login", "totp", "credential_setup", "credential_replace", "credential_totp", "daily_approval", "vault"} {
+	for _, mode := range []string{"login", "totp", "credential_setup", "credential_replace", "credential_totp", "daily_approval", "shared_approval", "vault"} {
 		if got := linkFields(mode, fs); got != nil {
 			t.Errorf("%s: the link of a step with a form of its own carries no list: %+v", mode, got)
 		}

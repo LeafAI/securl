@@ -544,7 +544,7 @@ func AuthorizationSite(base *url.URL, ttl time.Duration, origins ...*url.URL) st
 // address and how long the grant lasts, bound into the round, and the page refuses it without them.
 func managedStep(mode string) bool {
 	switch mode {
-	case "daily_approval", "credential_setup", "credential_replace", "credential_totp", web.ModeSetupExtras, web.ModeReplaceExtras:
+	case "shared_approval", "daily_approval", "credential_setup", "credential_replace", "credential_totp", web.ModeSetupExtras, web.ModeReplaceExtras:
 		return true
 	}
 	return false
@@ -790,7 +790,7 @@ func message(f *Flow, mode string, n int, link, fpr string, expires time.Time, n
 	if f.m != nil && f.m.cfg.AuthorizationTTL > 0 {
 		ttl = f.m.cfg.AuthorizationTTL
 	}
-	step := map[string]string{"login": "username & password", "totp": "two-factor code", "custom": "additional information", web.ModeOAuthPaste: "open the address in your own browser, sign in there, and paste back the address it ends on", "daily_approval": "approve agent access for " + ttl.String() + ", or update or forget credentials", "credential_setup": "sign in; optionally remember credentials and authorize access for " + ttl.String(), "credential_replace": "replace saved credentials and authorize access for " + ttl.String(), "credential_totp": "enter the upstream TOTP setup secret or a one-time code to complete remembered login",
+	step := map[string]string{"login": "username & password", "totp": "two-factor code", "custom": "additional information", web.ModeOAuthPaste: "open the address in your own browser, sign in there, and paste back the address it ends on", "shared_approval": "approve this site for " + ttl.String() + " or manage its shared login or site TOTP", "daily_approval": "approve agent access for " + ttl.String() + ", or update or forget credentials", "credential_setup": "sign in; optionally remember credentials and authorize access for " + ttl.String(), "credential_replace": "replace saved credentials and authorize access for " + ttl.String(), "credential_totp": "enter the upstream TOTP setup secret or a one-time code to complete remembered login",
 		web.ModeSetupExtras:   "sign in with the extra field the site asks for; optionally remember credentials and authorize access for " + ttl.String(),
 		web.ModeReplaceExtras: "replace saved credentials, with the extra field the site asks for, and authorize access for " + ttl.String()}[mode]
 	if step == "" {

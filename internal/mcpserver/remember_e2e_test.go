@@ -1,7 +1,7 @@
 package mcpserver_test
 
 import (
-	"encoding/base32"
+	"bytes"
 	"errors"
 	"fmt"
 	"net/http"
@@ -205,15 +205,16 @@ func TestRememberedArcheryDailyApproval(t *testing.T) {
 	}
 	human(t, e.rec.wait(t, 4), e.dir, "replace", "{}", "")
 	replacement := e.rec.wait(t, 5)
-	// Use the same synthetic account and seed as the initial enrollment.
-	values := fmt.Sprintf(`{"username":"alice","password":"pw","remember_totp":"yes","totp_secret":"%s"}`, base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(seed))
+	// No seed is re-entered. The upstream validates the generated code.
+	otpSeen.Store(false)
+	values := `{"username":"alice","password":"pw"}`
 	human(t, replacement, e.dir, "submit", values, "")
 	out, bad = e.call(t, "session_wait", map[string]any{"login_id": out["login_id"], "max_block_seconds": 20})
 	if bad || out["status"] != "ok" {
 		t.Fatal("replacement failed", out)
 	}
 	updated, err := remember.Load(v, upstream.URL)
-	if err != nil || updated.Revision == rec.Revision || updated.Duration != 6*time.Hour {
+	if err != nil || updated.Revision == rec.Revision || updated.Duration != 6*time.Hour || !bytes.Equal(updated.Secret, seed) || !otpSeen.Load() {
 		t.Fatal("replacement did not create a new grant", err)
 	}
 	out, bad = e.call(t, "session_open", manage)

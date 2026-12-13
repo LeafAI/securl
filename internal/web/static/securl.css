@@ -16,8 +16,8 @@ dd { margin:0; overflow-wrap:anywhere; font-family:ui-monospace,SFMono-Regular,M
 .verify label { display:flex; gap:.5rem; align-items:flex-start; margin:.5rem 0 0; font-size:.9rem; }
 .verify input { width:auto; margin-top:.2rem; }
 label { display:block; margin:.75rem 0 .25rem; font-size:.9rem; }
-input, textarea { width:100%; padding:.55rem .6rem; font:inherit; color:inherit; background:transparent; border:1px solid var(--line); border-radius:.4rem; }
-input:focus-visible, textarea:focus-visible, button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+input, textarea, select { width:100%; padding:.55rem .6rem; font:inherit; color:inherit; background:transparent; border:1px solid var(--line); border-radius:.4rem; }
+select:focus-visible, input:focus-visible, textarea:focus-visible, button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .row { display:flex; gap:.5rem; margin-top:1.25rem; flex-wrap:wrap; }
 button { font:inherit; padding:.55rem 1rem; border-radius:.4rem; border:1px solid var(--line); background:transparent; color:inherit; cursor:pointer; }
 button.primary { background:var(--accent); border-color:var(--accent); color:var(--on-accent); flex:1; font-weight:600; }
@@ -30,7 +30,7 @@ img.captcha { display:block; max-width:100%; height:auto; margin:.5rem 0; border
 [hidden] { display:none !important; }
 
 #fields input[type=checkbox] { width:auto; margin:.35rem 0; }
-#fields p { font-size:.9rem; color:var(--muted); }
+#credential-menu p, #fields p { font-size:.9rem; color:var(--muted); }
 
 .oauth { margin:0 0 1.25rem; padding:.75rem; border:1px solid var(--line); border-radius:.5rem; }
 .oauth dl { margin:0 0 .75rem; }

@@ -21,7 +21,9 @@ const { chromium } = require('playwright');
 
   const fillField = async (k, v) => {
     const selector = k === 'factor' ? '#f-seal-factor' : '#f-' + k;
-    if (k === 'remember' || k === 'remember_totp') {
+    if (k === 'login_action') {
+      await page.selectOption(selector, v);
+    } else if (k === 'remember' || k === 'remember_totp') {
       await page.locator(selector).setChecked(v === true || v === 'yes');
     } else {
       await page.fill(selector, v);
@@ -231,6 +233,7 @@ const { chromium } = require('playwright');
   if (action === 'submit') {
     await page.check('#verified');
     const vals = JSON.parse(values);
+    if (['JOIN', 'ROTATE', 'CLEAR_TOTP'].includes(vals.login_action)) page.once('dialog', d => d.accept());
     for (const [k, v] of Object.entries(vals)) await fillField(k, v);
     await page.click('#submit');
   } else if (action === 'replace' || action === 'forget') {
