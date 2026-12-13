@@ -358,6 +358,8 @@ func (s *Server) sites(_ context.Context, _ *mcp.CallToolRequest, _ Empty) (any,
 		}
 		if d, err := site.Resolve(n, nil); err == nil {
 			info.RememberCredentials = remember.Supports(d)
+			// Capability only. site_list is available even while the vault is locked.
+			info.SupportsSharedLogin = info.RememberCredentials
 		}
 		out.Sites = append(out.Sites, info)
 	}

@@ -323,7 +323,16 @@ The page and DingTalk message display the configured duration. It is saved with 
 a configuration change takes effect for subsequent approvals after restarting securl and does not
 extend or shorten a previously granted authorization. Use session_close to revoke an existing grant.
 
-#### Share a username and password within one vault
+#### Share a username and password across sites in one vault
+
+One named login can serve any number of compatible sites, including multiple instances of the same
+product. Run `securl site list` or call `site_list` and look for `supports_shared_login: true`.
+This covers GitLab, Archery, KubeSphere, Jenkins, Kibana, Nightingale, configured generic websites,
+HashiCorp Vault LDAP, GitLab-backed OAuth2 sites and external web drivers that support remembered
+credentials. Manual browser OAuth and sites without a password have no login pair to share.
+
+Link only trusted destinations. Each site keeps its own approval, sessions, extra fields and TOTP.
+Adding a site to the configuration alone never gives it access to a saved password.
 
 Open the protected page for each site with `session_open` and `manage_credentials: true`, or run
 `securl session open --url https://gitlab.corp.example --manage-credentials` with the appropriate URL.

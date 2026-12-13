@@ -285,11 +285,17 @@ Input: `{}` (no properties).
 Output
 ```jsonc
 { "sites":[ { "name":"gitlab", "auth":"cookie", "needs_login":true,
+              "remember_credentials":true, "supports_shared_login":true,
               "rounds":["login","totp?"],            // "?" = only if the account has it
               "match":"URL path/host hints, e.g. contains 'gitlab'",
               "source":"builtin" | "config" } ] }
 ```
-Includes sites defined through the YAML `generic` driver.
+Includes sites defined through the YAML `generic` driver. `remember_credentials` indicates support for
+saving a login. Every driver with this capability also reports `supports_shared_login: true`. One named
+login can be used across all such drivers in the same vault. The flag describes the driver even while
+the vault is locked. It reveals no saved names or memberships. Each destination requires HTTPS and
+independent human verification. Use `session_open` with `manage_credentials: true` to open the protected
+page. The person chooses the login there.
 
 ## 4. `session_list`
 
@@ -300,8 +306,6 @@ Input: `{}`. Output: no secrets, ever.
 ```
 
 For sessions using enrolled credentials, `authorization_expires_at` gives the grant deadline and `authorization_valid` reports whether the current vault grant still matches the saved session. These fields are omitted for ordinary sessions.
-
-The `site_list` field `remember_credentials` indicates that a driver supports opt-in reusable web credentials. Actual enrollment requires HTTPS and independent human verification.
 
 ## 5. `session_close`
 
