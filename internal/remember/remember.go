@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -32,11 +31,14 @@ var (
 )
 
 type Record struct {
-	Binding  string `json:"binding,omitempty"`
-	Site     string `json:"site"`
-	Username string `json:"username"`
-	Password string `json:"password"`
-	Secret   []byte `json:"totp_secret"`
+	Group        string `json:"group,omitempty"`
+	GrantVersion string `json:"grant_version,omitempty"`
+	current      string // shared login version observed on load, never serialized
+	Binding      string `json:"binding,omitempty"`
+	Site         string `json:"site"`
+	Username     string `json:"username"`
+	Password     string `json:"password"`
+	Secret       []byte `json:"totp_secret"`
 	// Extras are the values of the fields a driver asks for beside the username and the password (a salt, say), by the name the
 	// driver gave them. They are saved and handed back like the password, and a record made before a driver asked for any has none.
 	Extras     map[string]string `json:"extras,omitempty"`
@@ -166,25 +168,6 @@ func (r *Record) validate() error {
 	return nil
 }
 
-func Load(v *vault.Vault, key string) (*Record, error) {
-	b, err := v.GetCurrent(Prefix + key)
-	if err != nil {
-		return nil, err
-	}
-	defer clear(b)
-	if string(b) == "removed" {
-		return nil, ErrRemoved
-	}
-	var r Record
-	if json.Unmarshal(b, &r) != nil {
-		return nil, errors.New("invalid saved credential")
-	}
-	if err := r.validate(); err != nil {
-		return nil, err
-	}
-	return &r, nil
-}
-
 // changeRevision invalidates outstanding login flows, even if a grant was already expired.
 func (r *Record) changeRevision() error {
 	var id [16]byte
@@ -204,12 +187,11 @@ func Enroll(v *vault.Vault, key string, r Record) error {
 	if err := r.validate(); err != nil {
 		return err
 	}
-	b, err := json.Marshal(&r)
-	if err != nil {
+	previous, err := Load(v, key)
+	if err != nil && !errors.Is(err, vault.ErrNoEntry) && !errors.Is(err, ErrRemoved) {
 		return err
 	}
-	defer clear(b)
-	return v.Put(Prefix+key, b)
+	return commit(v, key, previous, &r, errors.Is(err, ErrRemoved))
 }
 
 // EnrollApproved commits validated credentials and their initial grant atomically.
@@ -226,54 +208,15 @@ func EnrollApproved(v *vault.Vault, key string, r Record, previous *Record, remo
 	if err := r.validate(); err != nil {
 		return nil, err
 	}
-	b, err := json.Marshal(&r)
-	if err != nil {
-		return nil, err
-	}
-	defer clear(b)
-	switch {
-	case previous != nil:
-		err = replace(v, key, previous, &r)
-	case removed:
-		err = v.CompareAndSwap(Prefix+key, []byte("removed"), b)
-	default:
-		err = v.PutNew(Prefix+key, b)
-	}
-	if err != nil {
+	if err := commit(v, key, previous, &r, removed); err != nil {
 		return nil, err
 	}
 	return &r, nil
 }
 
-func replace(v *vault.Vault, key string, old, next *Record) error {
-	a, err := json.Marshal(old)
-	if err != nil {
-		return err
-	}
-	defer clear(a)
-	b, err := json.Marshal(next)
-	if err != nil {
-		return err
-	}
-	defer clear(b)
-	return v.CompareAndSwap(Prefix+key, a, b)
-}
-
 // Approve starts a fixed-duration grant, only for the exact record the human was asked about.
 func Approve(v *vault.Vault, key string, old *Record, now time.Time, duration time.Duration) (*Record, error) {
-	next := *old
-	next.ApprovedAt = now.UTC()
-	next.Duration = duration
-	if duration <= 0 {
-		return nil, errors.New("authorization duration must be positive")
-	}
-	if err := next.changeRevision(); err != nil {
-		return nil, err
-	}
-	if err := replace(v, key, old, &next); err != nil {
-		return nil, err
-	}
-	return &next, nil
+	return EnrollApproved(v, key, *old, old, false, now, duration)
 }
 
 // Revoke invalidates the grant and pending approvals while keeping the credential.
@@ -290,7 +233,7 @@ func Revoke(v *vault.Vault, key string) error {
 	if err := next.changeRevision(); err != nil {
 		return err
 	}
-	return replace(v, key, r, &next)
+	return commit(v, key, r, &next, false)
 }
 
 // Remove forgets the credential. The non-secret tombstone prevents other processes
@@ -308,12 +251,7 @@ func Remove(v *vault.Vault, key string) error {
 
 // RemoveExpected removes only the record offered for confirmation.
 func RemoveExpected(v *vault.Vault, key string, r *Record) error {
-	b, err := json.Marshal(r)
-	if err != nil {
-		return err
-	}
-	defer clear(b)
-	return v.CompareAndSwap(Prefix+key, b, []byte("removed"))
+	return commit(v, key, r, nil, false)
 }
 
 // Deadline preserves the duration granted by the human, even across config changes.
@@ -328,7 +266,7 @@ func Deadline(at time.Time, duration time.Duration) time.Time {
 	return at.Add(duration)
 }
 func (r *Record) Valid(now time.Time) bool {
-	return r.Duration >= 0 && !r.ApprovedAt.IsZero() && !now.Before(r.ApprovedAt) && now.Before(Deadline(r.ApprovedAt, r.Duration))
+	return r.current == r.GrantVersion && r.Duration >= 0 && !r.ApprovedAt.IsZero() && !now.Before(r.ApprovedAt) && now.Before(Deadline(r.ApprovedAt, r.Duration))
 }
 
 // LoginChallenge recognizes only the driver-defined login fields. Never infer

@@ -602,10 +602,10 @@ The encrypted vault stores `credential/<site.Key(base)>` independently of `sessi
 securl's link/seal TOTP secrets. Password storage and TOTP seed storage require separate explicit consent;
 the server rejects a submitted seed without the dedicated remember_totp choice, including submissions
 from older pages. A seed may be omitted while keeping the password; future upstream TOTP challenges then
-require fresh human codes. Successful replacement without renewed seed consent clears an old saved seed.
+require fresh human codes. A password change preserves a saved seed on the same binding. Only explicit replacement, removal, forgetting or re-enrollment after a binding change replaces or drops it.
 The record includes the driver, username, password, optional Base32-decoded TOTP seed,
 a random revision, the UTC approval instant and the granted duration. Enrollment, removal and revocation invalidate previous revisions.
-Human consent is obtained using the existing sealed, one-shot browser flow in `credential_setup`, `credential_replace`, `credential_totp` or `daily_approval` mode. Enrollment is opt-in and the initial grant is committed only after successful upstream login. The
+Human consent is obtained using the existing sealed, one-shot browser flow in `credential_setup`, `credential_replace`, `credential_totp` or `daily_approval` or `shared_approval` mode. Enrollment is opt-in and the initial grant is committed only after successful upstream login. The
 authorization is committed using a cross-process compare-and-swap against the exact record that was offered.
 A driver may ask for fields beside the username and the password in its login round (`site.LoginExtras`: a salt that is typed with
 the credentials, say). They are asked on the page with the same care as the password (always secret, autocomplete off, sealed in the
@@ -617,6 +617,14 @@ refuses a field list in the link, so a link cannot add an input to it. The recor
 driver that later asks for other fields cannot use an old record, and a record saved before it asked for a salt is never used with the
 salt left out or sent empty: the person is asked again. A value is never written to an answer, an error, the audit log or a message.
 Its fixed lifetime (security.credential_authorization_ttl, default 24h) is not extended by upstream login, probing, cookie rotation or requests. The duration displayed in the consent page is bound into the existing sealed round. Configuration changes affect subsequent grants only.
+
+A shared site stores a reference to `shared-login/<name>` and the version of the pair it approved.
+The encrypted shared entry holds one username, password, version and member count. Driver binding, extras,
+TOTP, authorization and session remain per site. The person chooses a name on the sealed page. Agents cannot
+enumerate or select profiles. A single vault transaction checks both the site record and the observed
+shared version before writing either. Rotation changes the version, invalidating other sites' grants
+and stale approvals without rewriting their records. Leaving the last site deletes the shared entry.
+Private entries retain their original encoding.
 
 Sessions carry the revision and approval instant internally. Cache reuse requires the current vault grant;
 outbound session requests check the grant again, including Archery workflow polling. A fresh login generates

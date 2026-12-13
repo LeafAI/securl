@@ -301,7 +301,7 @@ While the grant is valid, securl reuses valid sessions or silently signs in agai
 upstream TOTP itself only if a seed was explicitly saved. Otherwise a fresh human code is needed when
 the website challenges. Renewal never extends the grant. After the authorized duration even a still-valid cookie
 cannot be used until the human approves again. The grant survives server restarts, but the existing
-vault-unlock rules still apply. Each site instance is independent.
+vault-unlock rules still apply. Each site has its own grant, even when sites share a password.
 
 Supported drivers include GitLab, Archery, Jenkins, Kibana, KubeSphere, Nightingale, configured generic
 websites and configured OAuth2 websites using GitLab as the identity provider. Password-only sites need no
@@ -323,11 +323,27 @@ The page and DingTalk message display the configured duration. It is saved with 
 a configuration change takes effect for subsequent approvals after restarting securl and does not
 extend or shorten a previously granted authorization. Use session_close to revoke an existing grant.
 
-The authorization page offers **Approve**, **Reject**, **Update credentials**, and **Forget credentials**.
-To open it before the current grant expires, call the existing session_open tool with
-manage_credentials set to true. No credentials are passed in tool arguments. Confirmed session_close
-revokes the current grant while retaining remembered credentials. Forgetting credentials removes them
-and requires re-enrollment on the web page. No new credential CLI commands are needed.
+#### Share a username and password within one vault
+
+Open the protected page for each site with `session_open` and `manage_credentials: true`, or run
+`securl session open --url https://gitlab.corp.example --manage-credentials` with the appropriate URL.
+Enter the login name and secrets only on that page.
+
+1. On GitLab, choose **Share this saved login** and name it `work`. For a new account choose
+   **Create a shared login** and enter the username and password once.
+2. On Archery and KubeSphere, choose **Use an existing shared login**, enter `work`, and check the
+   destination and any identity provider before confirming. Existing site TOTP secrets stay in place.
+   For a new site, save its own seed if desired. A password-only site needs none.
+3. After changing the password upstream, choose **Update shared username and password** on any linked
+   site. A successful sign-in updates the pair once. The other sites require fresh approval on next use.
+
+**Save or replace TOTP for this site** and **Remove TOTP from this site** use the saved login. They
+never update other sites. A password update keeps the existing seed unless you explicitly replace it
+or the site's authentication configuration changed. **Switch login for this site** lets you enter a
+private pair. **Forget credentials** removes this site's record and removes the shared pair when the
+last site leaves. Confirmed `session_close` only revokes access. Existing private records stay private
+until you link them. Use a case-sensitive name of 1–64 ASCII letters, digits, dots, underscores or
+hyphens, starting with a letter or digit.
 
 Use the updated static page (the same release as the server). With `link_via_agent`, a securl link or seal TOTP
 factor must be enabled; a link alone would let the agent approve its own request. Existing securl factors are

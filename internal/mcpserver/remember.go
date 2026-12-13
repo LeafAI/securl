@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -47,6 +48,7 @@ func (d rememberedDriver) RememberScope() (string, *url.URL) {
 // setupAsker intercepts only known driver challenges, after the driver's own
 // preflight. It preserves temporary CAPTCHA answers and the legacy TOTP round.
 type setupAsker struct {
+	vault      *vault.Vault
 	human      site.Asker
 	mode       string
 	extras     []site.Field // what the driver declared (site.LoginExtras), asked for with the username and the password
@@ -99,9 +101,6 @@ func (a *setupAsker) Ask(ctx context.Context, mode string, fields []site.Field) 
 		if err != nil {
 			return nil, err
 		}
-		if values["username"] == "" || values["password"] == "" {
-			return nil, site.ErrBadCredentials
-		}
 		extraValues := map[string]string{}
 		for _, f := range a.extras {
 			if values[f.Name] == "" {
@@ -114,12 +113,18 @@ func (a *setupAsker) Ask(ctx context.Context, mode string, fields []site.Field) 
 		if err != nil {
 			return nil, err
 		}
-		a.record.Username, a.record.Password = values["username"], values["password"]
+		if err := a.setLogin(values); err != nil {
+			clear(seed)
+			return nil, err
+		}
 		if len(extraValues) > 0 {
 			a.record.Extras = extraValues
 		}
 		a.approvedAt = time.Now()
-		a.record.Secret = seed
+		if len(seed) > 0 {
+			clear(a.record.Secret)
+			a.record.Secret = seed
+		}
 		out := site.Credentials{"username": a.record.Username, "password": a.record.Password}
 		for name, v := range extraValues {
 			out[name] = v
@@ -182,7 +187,11 @@ func (d rememberedDriver) setup(ctx context.Context, base *url.URL, ask site.Ask
 	if len(extras) > 0 {
 		askMode += "_x"
 	}
-	a := &setupAsker{human: ask, mode: askMode, extras: extras, record: remember.Record{Site: d.Name(), Binding: binding}}
+	a := &setupAsker{vault: d.s.vault, human: ask, mode: askMode, extras: extras, record: remember.Record{Site: d.Name(), Binding: binding}}
+	// Never carry a seed over to a changed authentication binding.
+	if old != nil && old.Matches(d.Driver) {
+		a.record.Secret = append([]byte(nil), old.Secret...)
+	}
 	defer func() { clear(a.record.Secret) }()
 	sess, err := remember.Run(ctx, d.Driver, base, a, hc)
 	if err != nil {
@@ -261,6 +270,7 @@ func (d rememberedDriver) Login(ctx context.Context, base *url.URL, ask site.Ask
 	if _, idp, _ := remember.Scope(d.Driver); idp != nil && (idp.Scheme != "https" || checkHost(d.s.cfg, idp) != nil) {
 		return nil, remember.ErrBindingChanged
 	}
+	previous := r
 	approved := r.Valid(time.Now()) && !d.manage
 	if !approved {
 		if ask == nil {
@@ -273,7 +283,11 @@ func (d rememberedDriver) Login(ctx context.Context, base *url.URL, ask site.Ask
 		if err := d.s.admit(d.Driver, base, d.reason); err != nil {
 			return nil, err
 		}
-		fields, err := ask.Ask(ctx, "daily_approval", []site.Field{{Name: "confirm", Label: "Approve, update or forget credentials"}})
+		mode := "daily_approval"
+		if r.Group != "" {
+			mode = "shared_approval"
+		}
+		fields, err := ask.Ask(ctx, mode, []site.Field{{Name: "confirm", Label: "Approve, update or forget credentials"}})
 		if err != nil {
 			d.s.audit.Record(audit.Event{Event: "credential_approval_failed", Site: d.Name(), Host: key})
 			return nil, err
@@ -293,7 +307,13 @@ func (d rememberedDriver) Login(ctx context.Context, base *url.URL, ask site.Ask
 			return nil, &flow.RejectedError{Reason: "saved credentials were removed"}
 		case "APPROVE":
 		default:
-			return nil, errors.New("approval not confirmed")
+			r, err = changeCredential(d.s.vault, previous, fields)
+			if err != nil {
+				return nil, err
+			}
+			if fields["confirm"] == "SET_TOTP" {
+				defer clear(r.Secret)
+			}
 		}
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -322,9 +342,12 @@ func (d rememberedDriver) Login(ctx context.Context, base *url.URL, ask site.Ask
 		if !time.Now().Before(approvedAt.Add(d.s.cfg.Security.AuthorizationTTL())) {
 			return nil, remember.ErrApprovalRequired
 		}
-		r, err = remember.Approve(d.s.vault, key, r, approvedAt, d.s.cfg.Security.AuthorizationTTL())
+		r, err = remember.EnrollApproved(d.s.vault, key, *r, previous, false, approvedAt, d.s.cfg.Security.AuthorizationTTL())
 		if err != nil {
 			return nil, err
+		}
+		if r.Group != previous.Group || r.Username != previous.Username || r.Password != previous.Password || !bytes.Equal(r.Secret, previous.Secret) {
+			d.s.audit.Record(audit.Event{Event: "credential_replaced", Site: d.Name(), Host: key})
 		}
 		d.s.audit.Record(audit.Event{Event: "credential_approved", Site: d.Name(), Host: key})
 	}
