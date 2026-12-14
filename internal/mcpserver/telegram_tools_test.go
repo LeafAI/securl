@@ -117,6 +117,16 @@ func TestEveryMessageStartsWithALineSecurlWritesThatSaysAnAIAgentSentIt(t *testi
 	}
 }
 
+func TestChatHeaderUsesCustomIdentityWhenSet(t *testing.T) {
+	t.Setenv("SECURL_IDENTITY", "ops-bot-2")
+	e := withTelegram(t, true, nil)
+	send(t, e, "alerts", "hello")
+	first, _, _ := strings.Cut(e.api.Sent()[0].Text, "\n")
+	if !strings.Contains(first, "via securl on ops-bot-2)") {
+		t.Errorf("chat header should use custom identity, got: %q", first)
+	}
+}
+
 func TestAnAgentCannotWriteItsOwnHeaderOrHideTheRealOne(t *testing.T) {
 	e := withTelegram(t, true, nil)
 	// the agent's text begins with a line that looks like the header, to pass as the owner

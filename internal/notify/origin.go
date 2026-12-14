@@ -23,6 +23,15 @@ type Origin struct {
 
 func LocalOrigin() (Origin, error) { return detectOrigin(os.Hostname, user.Current) }
 
+// LocalOriginFor returns the Origin for this securl process, using identity in place of the
+// machine's OS hostname when non-empty.
+func LocalOriginFor(identity string) (Origin, error) {
+	if h := strings.TrimSpace(identity); h != "" {
+		return detectOrigin(func() (string, error) { return h, nil }, user.Current)
+	}
+	return LocalOrigin()
+}
+
 func detectOrigin(hostname func() (string, error), currentUser func() (*user.User, error)) (Origin, error) {
 	host, hostErr := hostname()
 	account, userErr := currentUser()
@@ -87,7 +96,12 @@ func WithOrigin(next Sender, origin Origin) Sender {
 }
 
 func WithLocalOrigin(next Sender) Sender {
-	o, err := LocalOrigin()
+	return WithLocalOriginFor(next, "")
+}
+
+// WithLocalOriginFor wraps next with LocalOriginFor(identity).
+func WithLocalOriginFor(next Sender, identity string) Sender {
+	o, err := LocalOriginFor(identity)
 	if err != nil {
 		log.Printf("securl: request origin metadata incomplete: %v", err)
 	}

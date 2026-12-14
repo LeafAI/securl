@@ -349,12 +349,16 @@ func TestEnvironmentOverridesTheFile(t *testing.T) {
 	t.Setenv("SECURL_DINGTALK_WEBHOOK", "https://env/hook")
 	t.Setenv("SECURL_DINGTALK_SECRET", "env-secret")
 	t.Setenv("SECURL_TUNNEL_ORDER", "serveo,pinggy")
-	c := parse(t, "/cfg", "dingtalk: {webhook: \"https://file/hook\", secret: file-secret}\ntunnel: {order: [tunnl]}\n")
+	t.Setenv("SECURL_IDENTITY", "env-worker")
+	c := parse(t, "/cfg", "identity: file-worker\ndingtalk: {webhook: \"https://file/hook\", secret: file-secret}\ntunnel: {order: [tunnl]}\n")
 	if c.DingTalk.Webhook != "https://env/hook" || c.DingTalk.Secret != "env-secret" {
 		t.Errorf("%+v", c.DingTalk)
 	}
 	if len(c.Tunnel.Order) != 2 || c.Tunnel.Order[0] != "serveo" {
 		t.Errorf("%v", c.Tunnel.Order)
+	}
+	if c.Identity != "env-worker" {
+		t.Errorf("identity = %q, want env-worker", c.Identity)
 	}
 }
 

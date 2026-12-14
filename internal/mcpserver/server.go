@@ -123,7 +123,7 @@ func New(cfg *config.Config, opt Options) (*mcp.Server, *Server, error) {
 	if err := ApplySiteOptions(cfg); err != nil {
 		return nil, nil, err
 	}
-	origin, originErr := notify.LocalOrigin()
+	origin, originErr := notify.LocalOriginFor(cfg.Identity)
 	s := &Server{cfg: cfg, hc: opt.HTTP, log: opt.Log, db: realDB{}, fresh: freshnessOf(opt.SessionFreshness), origin: origin,
 		telegramAPI: opt.TelegramAPI, telegramHTTP: opt.TelegramHTTP, dingtalkAPI: opt.DingTalkAPI, dingtalkHTTP: opt.DingTalkHTTP, zulipHTTP: opt.ZulipHTTP}
 	if s.hc == nil {

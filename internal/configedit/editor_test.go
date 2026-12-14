@@ -254,7 +254,7 @@ func TestSettingsCoverTheSchema(t *testing.T) {
 	for path, typ := range map[string]string{
 		"dingtalk.webhook": "string", "keys.max_age": "duration", "sessions.persist": "bool",
 		"mcp.max_block_seconds": "int", "security.allowed_hosts": "list", "archery.allow_ddl": "bool",
-		"site_options.<name>.<key>": "string", "aliases.<host>": "string",
+		"site_options.<name>.<key>": "string", "aliases.<host>": "string", "identity": "string",
 	} {
 		if have[path] != typ {
 			t.Errorf("setting %s: got type %q, want %q", path, have[path], typ)
