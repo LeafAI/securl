@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -67,6 +68,10 @@ type Config struct {
 	// Identity labels this securl instance in link messages, chat headers, and origin metadata
 	// instead of the machine's OS hostname. Empty means os.Hostname().
 	Identity string `yaml:"identity"`
+	// Account labels the account in origin metadata instead of the OS username. Empty means user.Current().
+	Account string `yaml:"account"`
+	// HideAccount omits the account/user field from origin metadata and link footers.
+	HideAccount bool `yaml:"hide_account"`
 }
 
 // Daemon configures `securl daemon`, the long-running process the command-line commands talk to.
@@ -367,6 +372,8 @@ const (
 	envSecret      = "SECURL_DINGTALK_SECRET"
 	envTunnelOrder = "SECURL_TUNNEL_ORDER"
 	envIdentity    = "SECURL_IDENTITY"
+	envAccount     = "SECURL_ACCOUNT"
+	envHideAccount = "SECURL_HIDE_ACCOUNT"
 )
 
 func (c *Config) applyEnv() {
@@ -381,6 +388,14 @@ func (c *Config) applyEnv() {
 	}
 	if v := os.Getenv(envIdentity); v != "" {
 		c.Identity = v
+	}
+	if v := os.Getenv(envAccount); v != "" {
+		c.Account = v
+	}
+	if v := os.Getenv(envHideAccount); v != "" {
+		if b, err := strconv.ParseBool(v); err == nil {
+			c.HideAccount = b
+		}
 	}
 	c.applyTelegramEnv(os.Getenv)
 }

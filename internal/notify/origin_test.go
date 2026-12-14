@@ -2,6 +2,7 @@ package notify
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/user"
@@ -125,5 +126,36 @@ func TestLocalOriginForUsesCustomIdentityAndFallsBackWhenEmpty(t *testing.T) {
 	}
 	if fallback.Hostname != cleanOrigin(host) {
 		t.Fatalf("blank identity should fall back to os.Hostname: got %q want %q", fallback.Hostname, cleanOrigin(host))
+	}
+}
+
+func TestLocalOriginWithCustomAccountAndHideAccount(t *testing.T) {
+	custom, err := LocalOriginWith(OriginOptions{Hostname: "worker-9", Account: "svc-bot"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if custom.Hostname != "worker-9" || custom.User != "svc-bot" || custom.HideUser {
+		t.Fatalf("unexpected custom account origin: %+v", custom)
+	}
+	if !strings.Contains(custom.Description(), "account svc-bot;") {
+		t.Fatalf("description missing custom account: %s", custom.Description())
+	}
+
+	hidden, err := LocalOriginWith(OriginOptions{Hostname: "worker-9", Account: "svc-bot", HideAccount: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hidden.HideUser || hidden.User != "" {
+		t.Fatalf("hidden account must clear User and set HideUser: %+v", hidden)
+	}
+	if strings.Contains(hidden.Description(), "account") || strings.Contains(hidden.Description(), "svc-bot") {
+		t.Fatalf("description must omit account when hidden: %s", hidden.Description())
+	}
+	b, err := json.Marshal(hidden)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), `"user"`) {
+		t.Fatalf("JSON must omit user when hidden: %s", b)
 	}
 }

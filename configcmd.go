@@ -35,7 +35,12 @@ func sendTestMessage(webhook, secret, keyword string, mobiles []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	d := &notify.DingTalk{Webhook: webhook, Secret: secret, Keyword: keyword, Mobiles: mobiles}
-	return notify.WithLocalOriginFor(d, os.Getenv("SECURL_IDENTITY")).Markdown(ctx, "securl setup", "### securl setup\n\nThis is a test message from `securl config init`. No action needed.")
+	hide := os.Getenv("SECURL_HIDE_ACCOUNT")
+	return notify.WithLocalOriginWith(d, notify.OriginOptions{
+		Hostname:    os.Getenv("SECURL_IDENTITY"),
+		Account:     os.Getenv("SECURL_ACCOUNT"),
+		HideAccount: hide == "true" || hide == "1",
+	}).Markdown(ctx, "securl setup", "### securl setup\n\nThis is a test message from `securl config init`. No action needed.")
 }
 
 // vaultFor opens the handle on the vault that sits where the config file (given by -config, or the default) says.

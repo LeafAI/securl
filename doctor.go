@@ -135,7 +135,11 @@ func runDoctor(args []string) int {
 		report(false, "test message", "agent delivery has no link bot to test")
 	}
 	if *doSend && sender != nil {
-		err := notify.WithLocalOriginFor(sender, cfg.Identity).Markdown(ctx, "securl doctor", "### securl doctor\n\nThis is a test message from `securl doctor`. No action needed.")
+		err := notify.WithLocalOriginWith(sender, notify.OriginOptions{
+			Hostname:    cfg.Identity,
+			Account:     cfg.Account,
+			HideAccount: cfg.HideAccount,
+		}).Markdown(ctx, "securl doctor", "### securl doctor\n\nThis is a test message from `securl doctor`. No action needed.")
 		if err != nil {
 			report(false, route+" test message", err.Error())
 		} else {
