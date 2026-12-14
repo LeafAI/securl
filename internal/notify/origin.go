@@ -15,10 +15,18 @@ import (
 // Origin identifies the securl process, not the destination site or the requesting MCP client.
 type Origin struct {
 	Hostname string `json:"hostname"`
-	User     string `json:"user"`
+	User     string `json:"user,omitempty"`
+	HideUser bool   `json:"-"`
 	PID      int    `json:"pid"`
 	OS       string `json:"os"`
 	Arch     string `json:"arch"`
+}
+
+// OriginOptions customizes how LocalOriginWith populates host and account metadata.
+type OriginOptions struct {
+	Hostname    string
+	Account     string
+	HideAccount bool
 }
 
 func LocalOrigin() (Origin, error) { return detectOrigin(os.Hostname, user.Current) }
@@ -26,10 +34,27 @@ func LocalOrigin() (Origin, error) { return detectOrigin(os.Hostname, user.Curre
 // LocalOriginFor returns the Origin for this securl process, using identity in place of the
 // machine's OS hostname when non-empty.
 func LocalOriginFor(identity string) (Origin, error) {
-	if h := strings.TrimSpace(identity); h != "" {
-		return detectOrigin(func() (string, error) { return h, nil }, user.Current)
+	return LocalOriginWith(OriginOptions{Hostname: identity})
+}
+
+// LocalOriginWith returns the Origin for this securl process with optional custom host/account
+// overrides or account hiding.
+func LocalOriginWith(opts OriginOptions) (Origin, error) {
+	hostFn := os.Hostname
+	if h := strings.TrimSpace(opts.Hostname); h != "" {
+		hostFn = func() (string, error) { return h, nil }
 	}
-	return LocalOrigin()
+	if opts.HideAccount {
+		o, err := detectOrigin(hostFn, func() (*user.User, error) { return &user.User{}, nil })
+		o.User = ""
+		o.HideUser = true
+		return o, err
+	}
+	userFn := user.Current
+	if a := strings.TrimSpace(opts.Account); a != "" {
+		userFn = func() (*user.User, error) { return &user.User{Username: a}, nil }
+	}
+	return detectOrigin(hostFn, userFn)
 }
 
 func detectOrigin(hostname func() (string, error), currentUser func() (*user.User, error)) (Origin, error) {
@@ -73,12 +98,19 @@ func (o Origin) normalized() Origin {
 	if pid < 0 {
 		pid = 0
 	}
-	return Origin{Hostname: cleanOrigin(o.Hostname), User: cleanOrigin(o.User), PID: pid,
+	u := ""
+	if !o.HideUser {
+		u = cleanOrigin(o.User)
+	}
+	return Origin{Hostname: cleanOrigin(o.Hostname), User: u, HideUser: o.HideUser, PID: pid,
 		OS: cleanOrigin(o.OS), Arch: cleanOrigin(o.Arch)}
 }
 
 func (o Origin) Description() string {
 	n := o.normalized()
+	if n.HideUser {
+		return fmt.Sprintf("host %s; PID %d; %s/%s", n.Hostname, n.PID, n.OS, n.Arch)
+	}
 	return fmt.Sprintf("host %s; account %s; PID %d; %s/%s", n.Hostname, n.User, n.PID, n.OS, n.Arch)
 }
 
@@ -101,7 +133,12 @@ func WithLocalOrigin(next Sender) Sender {
 
 // WithLocalOriginFor wraps next with LocalOriginFor(identity).
 func WithLocalOriginFor(next Sender, identity string) Sender {
-	o, err := LocalOriginFor(identity)
+	return WithLocalOriginWith(next, OriginOptions{Hostname: identity})
+}
+
+// WithLocalOriginWith wraps next with LocalOriginWith(opts).
+func WithLocalOriginWith(next Sender, opts OriginOptions) Sender {
+	o, err := LocalOriginWith(opts)
 	if err != nil {
 		log.Printf("securl: request origin metadata incomplete: %v", err)
 	}

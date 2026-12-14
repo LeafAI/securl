@@ -110,3 +110,49 @@ func TestCustomIdentityReplacesMachineHostnameInOriginAndLinks(t *testing.T) {
 		})
 	}
 }
+
+func TestCustomAccountAndHideAccountInOriginAndLinks(t *testing.T) {
+	t.Run("custom account", func(t *testing.T) {
+		t.Setenv("SECURL_IDENTITY", "ci-runner-alpha")
+		t.Setenv("SECURL_ACCOUNT", "deploy-bot")
+		e, _ := originSetup(t, false, false)
+		out, isErr := e.call(t, "session_open", map[string]any{"url": e.site.URL, "site": "gitlab", "max_block_seconds": 1})
+		if isErr || out["status"] != "pending" {
+			t.Fatalf("%v %v", out, isErr)
+		}
+		o := out["origin"].(map[string]any)
+		if o["user"] != "deploy-bot" {
+			t.Fatalf("origin.user = %v, want deploy-bot", o["user"])
+		}
+		text := e.rec.wait(t, 1)
+		if !strings.Contains(text, "account deploy-bot;") {
+			t.Fatalf("DingTalk link message missing custom account: %s", text)
+		}
+	})
+
+	t.Run("hide account", func(t *testing.T) {
+		t.Setenv("SECURL_IDENTITY", "ci-runner-alpha")
+		t.Setenv("SECURL_HIDE_ACCOUNT", "true")
+		for _, route := range []string{"dingtalk", "agent"} {
+			t.Run(route, func(t *testing.T) {
+				e, _ := originSetup(t, route == "agent", false)
+				out, isErr := e.call(t, "session_open", map[string]any{"url": e.site.URL, "site": "gitlab", "max_block_seconds": 1})
+				if isErr || out["status"] != "pending" {
+					t.Fatalf("%v %v", out, isErr)
+				}
+				o := out["origin"].(map[string]any)
+				if _, hasUser := o["user"]; hasUser {
+					t.Fatalf("origin.user must be omitted when hide_account is true: %v", o)
+				}
+				if route == "dingtalk" {
+					text := e.rec.wait(t, 1)
+					if strings.Contains(text, "account ") {
+						t.Fatalf("DingTalk link message must omit account when hidden: %s", text)
+					}
+				} else if instruction, _ := out["instruction"].(string); strings.Contains(instruction, "account ") {
+					t.Fatalf("agent instruction must omit account when hidden: %v", out)
+				}
+			})
+		}
+	})
+}
