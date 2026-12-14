@@ -85,3 +85,28 @@ func TestOriginIsStableForTheSecondFactor(t *testing.T) {
 		t.Fatalf("second factor must retain its origin: %v %v", second, isErr)
 	}
 }
+
+func TestCustomIdentityReplacesMachineHostnameInOriginAndLinks(t *testing.T) {
+	t.Setenv("SECURL_IDENTITY", "ci-runner-alpha")
+	for _, route := range []string{"dingtalk", "agent"} {
+		t.Run(route, func(t *testing.T) {
+			e, _ := originSetup(t, route == "agent", false)
+			out, isErr := e.call(t, "session_open", map[string]any{"url": e.site.URL, "site": "gitlab", "max_block_seconds": 1})
+			if isErr || out["status"] != "pending" {
+				t.Fatalf("%v %v", out, isErr)
+			}
+			host := assertLocalOrigin(t, out)
+			if host != "ci-runner-alpha" {
+				t.Fatalf("origin.hostname = %q, want ci-runner-alpha", host)
+			}
+			if route == "dingtalk" {
+				text := e.rec.wait(t, 1)
+				if !strings.Contains(text, "ci-runner-alpha") {
+					t.Fatalf("DingTalk link message missing custom identity: %s", text)
+				}
+			} else if instruction, _ := out["instruction"].(string); !strings.Contains(instruction, "ci-runner-alpha") {
+				t.Fatalf("agent instruction missing custom identity: %v", out)
+			}
+		})
+	}
+}

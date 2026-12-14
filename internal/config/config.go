@@ -64,6 +64,9 @@ type Config struct {
 	// API key is typed on a page and kept in the vault.
 	Zulip  []Zulip `yaml:"zulip"`
 	Daemon Daemon  `yaml:"daemon"`
+	// Identity labels this securl instance in link messages, chat headers, and origin metadata
+	// instead of the machine's OS hostname. Empty means os.Hostname().
+	Identity string `yaml:"identity"`
 }
 
 // Daemon configures `securl daemon`, the long-running process the command-line commands talk to.
@@ -363,6 +366,7 @@ const (
 	envWebhook     = "SECURL_DINGTALK_WEBHOOK"
 	envSecret      = "SECURL_DINGTALK_SECRET"
 	envTunnelOrder = "SECURL_TUNNEL_ORDER"
+	envIdentity    = "SECURL_IDENTITY"
 )
 
 func (c *Config) applyEnv() {
@@ -374,6 +378,9 @@ func (c *Config) applyEnv() {
 	}
 	if v := os.Getenv(envTunnelOrder); v != "" {
 		c.Tunnel.Order = strings.Split(v, ",")
+	}
+	if v := os.Getenv(envIdentity); v != "" {
+		c.Identity = v
 	}
 	c.applyTelegramEnv(os.Getenv)
 }

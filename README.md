@@ -283,7 +283,9 @@ The agent's link instruction tells it to show that origin to the person; CLI wai
 the link. Existing notification contents, destination, expiry and key code remain unchanged. The origin also labels
 Archery approval notifications, database-change notifications, and setup/doctor test messages sent through DingTalk.
 
-Metadata is collected locally, not accepted from the agent's reason or URL. Each string is limited to 128 characters
+Metadata is collected locally, not accepted from the agent's reason or URL. To avoid exposing the machine's OS hostname
+(for example when it includes a username) or to distinguish multiple instances, set `identity` in `config.yaml`
+(`securl config set identity <name>`) or `SECURL_IDENTITY` in the environment. Each string is limited to 128 characters
 and normalized for safe display; unavailable host/account values become `unknown` with a diagnostic warning. No IP
 address discovery, environment dump, paths, passwords, tokens or machine IDs are added. Hostname/account metadata is
 visible to the configured robot recipients and to the agent receiving a pending answer, so use an appropriately scoped

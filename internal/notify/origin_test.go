@@ -97,3 +97,33 @@ func TestOriginDoesNotCollectAccountProfileOrHomeDirectory(t *testing.T) {
 		t.Fatalf("origin must not collect the rest of the OS account profile: %+v", o)
 	}
 }
+
+func TestLocalOriginForUsesCustomIdentityAndFallsBackWhenEmpty(t *testing.T) {
+	o, err := LocalOriginFor("prod-worker-7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.Hostname != "prod-worker-7" || o.PID != os.Getpid() {
+		t.Fatalf("unexpected custom origin: %+v", o)
+	}
+
+	cleaned, err := LocalOriginFor("  [evil]\nworker  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.ContainsAny(cleaned.Hostname, "[]\n ") || cleaned.Hostname == "" {
+		t.Fatalf("custom identity must be sanitized: %q", cleaned.Hostname)
+	}
+
+	fallback, err := LocalOriginFor("   ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fallback.Hostname != cleanOrigin(host) {
+		t.Fatalf("blank identity should fall back to os.Hostname: got %q want %q", fallback.Hostname, cleanOrigin(host))
+	}
+}
