@@ -132,6 +132,10 @@ type SecondFactor interface {
 type CSRFRule struct {
 	Header  string
 	Cookies []string
+	// Meta, when set, makes the value come from the page named by Prime instead of from a cookie: the content of the <meta> tag of that
+	// name (GitLab's csrf-token). Such a token belongs to the session and may change with each page, so it is asked for again, with the
+	// session, before every write, and is never kept. A rule with Meta names no cookie; Prime is then required.
+	Meta string
 	// Prime is a path under the site that answers a GET with the cookie (a page, never something that writes). It is asked, once, only
 	// for a write that finds no cookie. Empty: nothing is asked, and the request goes as it is.
 	Prime string

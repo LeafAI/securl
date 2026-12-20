@@ -264,6 +264,10 @@ request goes out (the site renews it), puts it in the header the driver named on
 driver named once when the session has no cookie yet, and scrubs the value from what the site answers. The agent cannot send the header
 (`invalid_argument`). A site whose driver names nothing is unchanged. The audit log says a request carried a token (`csrf`), never the token.
 
+GitLab is the other kind of site: its token is in the page, not in a cookie. For a write, securl first asks `/help` with the session, reads
+the `csrf-token` `<meta>` tag, and sends its content as `X-CSRF-Token`; the value is asked for again before each write and is never kept
+or shown. This is what lets an agent create a merge request or comment through `request`. A read asks for nothing.
+
 **A Vault site (a `vault_sites` entry).** A HashiCorp Vault signed in to with a person's LDAP account. It is the one kind of site that hands secrets
 to an agent on purpose, so the driver judges each request before it is sent, and again at each hop of a followed redirect: the path must be
 under one the owner listed (`allowed_paths`, on segment boundaries), the method must be a read unless the owner allowed writes, and the

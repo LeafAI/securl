@@ -41,6 +41,12 @@ func (*driver) Match(u *url.URL) bool {
 	return strings.Contains(strings.ToLower(u.Hostname()), "gitlab")
 }
 
+// CSRFRule is how a write is made to GitLab: Rails checks the X-CSRF-Token header against the session, and the token is the content of
+// the csrf-token <meta> tag that every page of the site carries. /help is a page that needs no sign-in to render and does not write.
+func (*driver) CSRFRule() *site.CSRFRule {
+	return &site.CSRFRule{Header: "X-CSRF-Token", Meta: "csrf-token", Prime: "/help"}
+}
+
 func (d *driver) Configure(opts map[string]string) {
 	d.mu.Lock()
 	d.opts = opts

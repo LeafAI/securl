@@ -2,8 +2,11 @@ package proxy
 
 import (
 	"context"
+	"html"
+	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -25,7 +28,17 @@ func ValidateCSRF(r *site.CSRFRule) error {
 	if !isToken(r.Header) || forbidden[strings.ToLower(r.Header)] { // isToken refuses an empty name too
 		return invalid("the CSRF rule does not name a header of its own")
 	}
-	if len(r.Cookies) == 0 || len(r.Cookies) > maxCSRFCookies {
+	if r.Meta != "" {
+		if !isToken(r.Meta) {
+			return invalid("the CSRF rule names a meta tag that is not a name")
+		}
+		if r.Prime == "" {
+			return invalid("the CSRF rule reads a meta tag and so needs a page to read it from")
+		}
+	} else if len(r.Cookies) == 0 {
+		return invalid("the CSRF rule needs between 1 and %d cookie names", maxCSRFCookies)
+	}
+	if len(r.Cookies) > maxCSRFCookies {
 		return invalid("the CSRF rule needs between 1 and %d cookie names", maxCSRFCookies)
 	}
 	for _, c := range r.Cookies {
@@ -95,11 +108,76 @@ func (st *state) withCSRF(rule *site.CSRFRule, hdr http.Header, method string, u
 	if !changes(method) {
 		return out, false
 	}
-	v := csrfValue(rule, st.cookies, u, time.Now())
+	var v string
+	if rule.Meta != "" {
+		v = st.metaToken
+	} else {
+		v = csrfValue(rule, st.cookies, u, time.Now())
+	}
 	if v == "" {
 		return out, false
 	}
 	// v is one of st.cookies, and every value of those is already in what is scrubbed: the session's by secretsOf, a later one by apply.
 	out.Set(rule.Header, v)
 	return out, true
+}
+
+// maxMetaPageBytes bounds how much of the page is read to find the tag: the tag is in the head of the page.
+const maxMetaPageBytes = 256 << 10
+
+var metaTag = regexp.MustCompile(`(?is)<meta\s[^>]*>`)
+var metaAttr = regexp.MustCompile(`(?is)\b([a-z-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')`)
+
+// metaContent finds the content of the <meta> tag with the given name, whichever order its attributes are in, with HTML character
+// references decoded as a browser would. Empty when there is none.
+func metaContent(page []byte, name string) string {
+	for _, tag := range metaTag.FindAll(page, -1) {
+		var n, c string
+		for _, m := range metaAttr.FindAllSubmatch(tag, -1) {
+			v := string(m[2])
+			if len(m[2]) == 0 {
+				v = string(m[3])
+			}
+			switch strings.ToLower(string(m[1])) {
+			case "name":
+				n = v
+			case "content":
+				c = v
+			}
+		}
+		if n == name && c != "" {
+			return html.UnescapeString(c)
+		}
+	}
+	return ""
+}
+
+// metaToken asks the site for the page its driver named, with the session, and reads the token from the tag the rule names. It is asked
+// before each write and the value is not kept: the site ties it to the session and may change it with the page. A page that fails, has
+// no such tag, or has a value that cannot sit in a header gives "", and the write then goes as it is: the site's own answer says what
+// is missing. What the page sets (a renewed session cookie, which the token goes with) is kept, as primeCSRF keeps it.
+func (p *Proxy) metaToken(ctx context.Context, client *http.Client, st *state, base *url.URL, prefix string, rule *site.CSRFRule) string {
+	u := &url.URL{Scheme: base.Scheme, Host: base.Host, RawPath: prefix + rule.Prime}
+	var err error
+	if u.Path, err = url.PathUnescape(u.RawPath); err != nil {
+		return ""
+	}
+	resp, err := p.send(ctx, client, st, http.MethodGet, u, http.Header{}, nil)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	st.apply(resp.Cookies(), u.Hostname(), time.Now())
+	if resp.StatusCode != http.StatusOK {
+		return ""
+	}
+	page, err := io.ReadAll(io.LimitReader(resp.Body, maxMetaPageBytes))
+	if err != nil {
+		return ""
+	}
+	v := metaContent(page, rule.Meta)
+	if v == "" || !validHeaderValue(v) || strings.ContainsAny(v, " \t") {
+		return ""
+	}
+	return v
 }

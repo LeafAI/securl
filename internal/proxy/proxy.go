@@ -506,6 +506,8 @@ type state struct {
 	sess    *site.Session
 	cookies []*http.Cookie
 	secrets []string
+	// metaToken is the token a CSRF rule with Meta read from its page for this request alone; it is never part of the session.
+	metaToken string
 }
 
 func (st *state) apply(set []*http.Cookie, host string, now time.Time) {
@@ -657,8 +659,14 @@ func (p *Proxy) Do(ctx context.Context, sess *site.Session, r Request) (*Result,
 	if r.SecondFactor != nil {
 		factor = r.SecondFactor
 	}
-	if r.CSRF != nil && r.CSRF.Prime != "" && changes(method) && csrfValue(r.CSRF, st.cookies, u, time.Now()) == "" {
-		p.primeCSRF(ctx, &client, st, r.Base, strings.TrimRight(r.Base.EscapedPath(), "/"), r.CSRF)
+	prefix := strings.TrimRight(r.Base.EscapedPath(), "/")
+	if r.CSRF != nil && r.CSRF.Meta != "" && changes(method) {
+		if tok := p.metaToken(ctx, &client, st, r.Base, prefix, r.CSRF); tok != "" {
+			st.metaToken = tok
+			st.secrets = append(st.secrets, tok)
+		}
+	} else if r.CSRF != nil && r.CSRF.Prime != "" && changes(method) && csrfValue(r.CSRF, st.cookies, u, time.Now()) == "" {
+		p.primeCSRF(ctx, &client, st, r.Base, prefix, r.CSRF)
 	}
 	csrfSent := false
 	for hop := 0; ; hop++ {
