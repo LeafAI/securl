@@ -168,6 +168,11 @@ Two things a driver may ask securl for, each by implementing one more interface:
   what comes back, and an agent cannot send the header itself. The audit log says a request carried a token (`csrf`), never the token.
   A site that hands the value over in a header of its own after login (Archery, Jenkins) puts it in the session's `Headers` instead and
   needs none of this. `CSRFRule()` returns `nil` for a site of the driver that has no rule.
+  A site whose token is not in a cookie but in the page (GitLab: the content of `<meta name="csrf-token">`, checked against the session)
+  sets `Meta` to the tag's name and `Prime` to a page that carries it (`/help`). securl then asks that page, with the session, **before
+  every write**, reads the tag, puts the value in the header, and does not keep it; a page that fails, has no such tag, or gives a value
+  that cannot sit in a header leaves the write to go without the header, and the site's own answer says what is missing. A rule with
+  `Meta` needs `Prime` and no cookie names.
 
 - **`driver.Revoker`** is for a site that keeps a session of its own that a client can end (a token that stays good for days). When a person
   confirms `session_close`, securl asks the driver to end the session at the site, before the session is forgotten. The driver is given the

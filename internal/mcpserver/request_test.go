@@ -137,8 +137,16 @@ func TestRequestBodyFormsReachTheSite(t *testing.T) {
 			t.Errorf("%s: %v", name, out)
 		}
 	}
-	if rs.count() != 4 {
-		t.Errorf("%d requests", rs.count())
+	// GitLab wants the token of a page before each write (see site.CSRF), so each write is preceded by one read of /help; what is
+	// counted here are the writes, which are the ones that carry a body.
+	writes := 0
+	for _, s := range rs.seen {
+		if s.Method != "GET" {
+			writes++
+		}
+	}
+	if writes != 4 {
+		t.Errorf("%d writes: %+v", writes, rs.seen)
 	}
 }
 
