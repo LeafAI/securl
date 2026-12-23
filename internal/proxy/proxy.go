@@ -76,6 +76,12 @@ type Request struct {
 	FollowRedirects bool
 	Timeout         time.Duration
 
+	// Messages and Until belong to WebSocket: the text messages to send, in order, and the text that ends the wait for more.
+	Messages []string
+	Until    string
+	// HandshakeCookies are sent with the WebSocket handshake besides the session's own (see site.WebSocketCookies). They are not kept.
+	HandshakeCookies []*http.Cookie
+
 	// SecondFactor, when set, puts a one-time code on the request (see SecondFactor).
 	SecondFactor *SecondFactor
 
@@ -115,6 +121,13 @@ type Result struct {
 	Redactions   int                 `json:"redactions"`
 	Withheld     bool                `json:"withheld,omitempty"`
 	FinalPath    string              `json:"final_path,omitempty"`
+
+	// What a WebSocket exchange gave (see WebSocket); empty for a plain request.
+	Messages     []Message `json:"messages,omitempty"`
+	MessagesSent int       `json:"messages_sent,omitempty"`
+	Ended        string    `json:"ended,omitempty"`
+	CloseCode    int       `json:"close_code,omitempty"`
+	CloseReason  string    `json:"close_reason,omitempty"`
 
 	// NewSession is the session with the cookies the site rotated. It is for the caller to store; it is never serialised.
 	NewSession *site.Session `json:"-"`
@@ -627,6 +640,9 @@ func (p *Proxy) Do(ctx context.Context, sess *site.Session, r Request) (*Result,
 	}
 	if p.HC == nil {
 		return nil, errors.New("proxy: no HTTP client")
+	}
+	if len(r.Messages) > 0 || r.Until != "" {
+		return nil, invalid("messages and until need a ws:// or wss:// url")
 	}
 	pr, err := p.prepare(sess, r)
 	if err != nil {

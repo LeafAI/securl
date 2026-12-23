@@ -76,6 +76,13 @@ func auditArguments(in any) map[string]any {
 		m["json_bytes"] = len(i.JSON)
 		m["text_bytes"] = len(i.Text)
 		m["base64_bytes"] = len(i.Base64)
+		if len(i.Messages) > 0 {
+			n := 0
+			for _, s := range i.Messages {
+				n += len(s)
+			}
+			m["message_count"], m["message_bytes"] = len(i.Messages), n
+		}
 		m["follow_redirects"] = i.FollowRedirects
 		m["timeout_seconds"] = i.TimeoutSeconds
 		m["max_response_bytes"] = i.MaxResponseBytes

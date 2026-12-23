@@ -296,7 +296,7 @@ func (s *Server) register(m *mcp.Server) error {
 		},
 		func() error {
 			return addTool(m, s.observe, spec[RequestOutput]{toolRequest, "Send an authenticated HTTP request",
-				"Send an HTTP request to a site you hold a session for. The gateway puts the session's cookies and tokens into the request and removes them from the answer, so you never see or send a credential: do not put a Cookie or Authorization header in it (refused). Only the site of the session can be reached, by an absolute path; redirects are returned unless follow_redirects is set, and never followed to another site. Needs a session: call " + toolSessionOpen + " first (it asks a person once). A 401 means the session ended: call " + toolSessionOpen + " with force_refresh.", open(false)}, s.request)
+				"Send an HTTP request to a site you hold a session for. The gateway puts the session's cookies and tokens into the request and removes them from the answer, so you never see or send a credential: do not put a Cookie or Authorization header in it (refused). Only the site of the session can be reached, by an absolute path; redirects are returned unless follow_redirects is set, and never followed to another site. A wss:// url opens a WebSocket on the site: messages are sent in order, and what the site sends is returned when until arrives, the site closes, or the time runs out. Needs a session: call " + toolSessionOpen + " first (it asks a person once). A 401 means the session ended: call " + toolSessionOpen + " with force_refresh.", open(false)}, s.request)
 		},
 		func() error {
 			return addTool(m, s.observe, spec[DBTargetsOutput]{toolDBTargets, "List database targets",

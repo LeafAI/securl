@@ -166,6 +166,13 @@ type RequestGuard interface {
 	GuardRequest(method, path string, queryNames, headerNames []string) (refusal string)
 }
 
+// WebSocketCookies is implemented by a driver whose site reads the credential of a WebSocket handshake from a cookie, although its
+// requests carry it in a header (a browser cannot set a header on a WebSocket, so a web console has to do this). The cookies are made
+// from the session the driver created, are sent with the handshake only, to the session's own site, and are never stored or shown.
+type WebSocketCookies interface {
+	WebSocketCookies(s *Session) []*http.Cookie
+}
+
 // Revoker is implemented by a driver whose site keeps a session of its own that a client can end (a token that stays good until it
 // expires, for days: a Vault token). When a person confirms closing a session, securl asks the driver to end it at the site, so that
 // closing is not only forgetting: a token that was copied, or that an agent saw in a place it should not have, stops working.

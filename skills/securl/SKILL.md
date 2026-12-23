@@ -368,6 +368,10 @@ The server starts **locked**. Follow this order and do not skip a step.
      `cubbyhole/`, a path outside the list, a `X-Vault-*` header, `wrap-ttl`) is refused with `invalid_argument` before anything is sent. Do not
      look for another path or spelling. You are never shown the token. `session_close` (after the user confirms) also ends the token at Vault; if the answer has `not_revoked`, that token is still good until it expires, so tell the user. A secret you read is real: do not write it into a file, a message or a
      log, and do not paste it into another tool unless the user asked you to.
+   - A `wss://` url opens a WebSocket on the same site: `{"url": "wss://host", "method": "GET", "path": "/ws", "messages": ["..."], "until": "DONE"}`.
+     It answers once, with all the `messages` the site sent, when `until` arrives, the site closes, or the time runs out (`ended` says which).
+     Choose an `until` that none of your messages contains, because a terminal repeats what you type. Messages to a terminal run commands with
+     the user's rights: treat them like any other change, and ask first unless the user already asked for it.
    - Archery is not reachable with `request` (`request_not_allowed`): use the `archery_*` tools below. Only the owner
      can lift this (`security.allow_archery_requests`); do not look for another way around it.
 6. A site that needs no login (SkyWalking) works with `request` directly; `session_open` just confirms `auth: none`. A site that
@@ -507,6 +511,7 @@ carries a credential. With no arguments (or only `-config`), `securl` is still t
   `--json <json>`, `--form name=value` (given again for more fields), `--text <text>` or `--base64 <base64>`. The path has no query
   string and no host: use `--query`. A name given twice becomes a list (`--query tag=a --query tag=b`). `Cookie`, `Authorization`
   and `Host` are refused as `--header`. The answer holds the status, the headers and the body, scrubbed.
+  With `--url wss://<host>` it opens a WebSocket: `--messages <text>` (given again for each message, sent in order) and `--until <text>`.
 
 **Databases** (PostgreSQL, MySQL; not production)
 

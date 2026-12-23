@@ -8,3 +8,4 @@
   **jackc/pgservicefile**, **filippo.io/edwards25519** (BSD-3-Clause), **golang.org/x/sync** (BSD-3-Clause).
 - **go-sql-driver/mysql** v1.9.3 (MySQL driver) — MPL-2.0, https://github.com/go-sql-driver/mysql. Used unmodified; its source is
   available at that address, and the module is fetched, not copied into this repository.
+- **coder/websocket** v1.8.17 (WebSocket client) — ISC, https://github.com/coder/websocket.

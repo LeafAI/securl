@@ -42,7 +42,7 @@ type Event struct {
 	Bytes        int      `json:"bytes,omitempty"`      // request: size of the answer the site sent
 	Delivery     string   `json:"delivery,omitempty"`   // human_round: how the link reached the person, dingtalk | zulip | agent; never the link
 	Keys         []string `json:"keys,omitempty"`       // session_close_*: the names of the sessions (a site, or db://target), never anything they hold
-	Count        int      `json:"count,omitempty"`      // session_close_*, telegram_read: how many sessions, or messages
+	Count        int      `json:"count,omitempty"`      // session_close_*, telegram_read, request (WebSocket): how many sessions, or messages
 	Bot          string   `json:"bot,omitempty"`        // telegram_*: the bot's name in the configuration (never its token)
 	Chat         string   `json:"chat,omitempty"`       // telegram_*: the chat's name in the configuration (never its id)
 	TextBytes    int      `json:"text_bytes,omitempty"` // telegram_send: size of the text, never the text
@@ -54,6 +54,7 @@ type Event struct {
 	KeyCount     int      `json:"key_count,omitempty"`     // redis_*: how many arguments the command had after its name
 	SecondFactor bool     `json:"second_factor,omitempty"` // request: a one-time code was put on it (never the code)
 	CSRF         bool     `json:"csrf,omitempty"`          // request: the site's CSRF token was put on it (never the token)
+	WebSocket    bool     `json:"websocket,omitempty"`     // request: it opened a WebSocket; Count is the messages sent, never their text
 	Topic        string   `json:"topic,omitempty"`         // rocketmq_read: the topic's name in the configuration
 }
 
