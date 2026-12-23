@@ -241,6 +241,16 @@ func (tr *tokenResp) fromCookies(cookies []*http.Cookie) {
 	}
 }
 
+// WebSocketCookies puts the token where the web console looks for it on a WebSocket (a pod's terminal). Seen on a live v3.4.1 console:
+// a handshake with no "token" cookie is never answered, with or without an Authorization header, and one with a wrong token is
+// answered 401 at once.
+func (*driver) WebSocketCookies(s *site.Session) []*http.Cookie {
+	if s.Tokens["access_token"] == "" {
+		return nil
+	}
+	return []*http.Cookie{{Name: "token", Value: s.Tokens["access_token"], Path: "/"}}
+}
+
 func firstNonEmpty(ss ...string) string {
 	for _, s := range ss {
 		if s != "" {

@@ -10,6 +10,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 
 	"github.com/LeafAI/securl/internal/notify"
+	"github.com/LeafAI/securl/internal/proxy"
 	"github.com/LeafAI/securl/internal/site/archery"
 )
 
@@ -71,8 +72,8 @@ type LinkHandover struct {
 // RequestInput is what an agent may ask for. There is deliberately no field for a cookie, a token or an
 // authorization header: the gateway puts the session's credentials into the request itself.
 type RequestInput struct {
-	URL              string                `json:"url" jsonschema:"Any URL on the site; scheme+host(+port) identify it. The session for that site is used."`
-	Method           string                `json:"method" jsonschema:"GET, HEAD, POST, PUT, PATCH, DELETE or OPTIONS."`
+	URL              string                `json:"url" jsonschema:"Any URL on the site; scheme+host(+port) identify it. The session for that site is used. A wss:// (or ws://) URL opens a WebSocket on the https:// (or http://) site."`
+	Method           string                `json:"method" jsonschema:"GET, HEAD, POST, PUT, PATCH, DELETE or OPTIONS. A WebSocket is opened with GET."`
 	Path             string                `json:"path" jsonschema:"Absolute path on the site, starting with /. No query string and no host: use the query field."`
 	Query            map[string]multiValue `json:"query,omitempty" jsonschema:"Query parameters. Each name maps to a string, or a list of strings for a repeated parameter."`
 	Headers          map[string]string     `json:"headers,omitempty" jsonschema:"Ordinary request headers (Accept, X-Request-Id, ...). Cookie, Authorization, Host, X-Ga-Code and the session's own headers are set by the gateway and refused here."`
@@ -81,8 +82,10 @@ type RequestInput struct {
 	Text             string                `json:"text,omitempty" jsonschema:"A plain-text request body."`
 	Base64           string                `json:"base64,omitempty" jsonschema:"A binary request body, standard base64."`
 	FollowRedirects  bool                  `json:"follow_redirects,omitempty" jsonschema:"Follow redirects that stay on the same site. Default false: the redirect is returned."`
-	TimeoutSeconds   int                   `json:"timeout_seconds,omitempty" jsonschema:"Give up after this many seconds (default 25, at most 120)."`
-	MaxResponseBytes int                   `json:"max_response_bytes,omitempty" jsonschema:"Return at most this much of the body (default 262144, at most 1048576)."`
+	Messages         []string              `json:"messages,omitempty" jsonschema:"WebSocket only: the text messages to send, in order, once the connection is open."`
+	Until            string                `json:"until,omitempty" jsonschema:"WebSocket only: stop as soon as this text has arrived, instead of waiting for the site to close or for the timeout. Pick text that your own messages do not contain: a terminal repeats what it is sent."`
+	TimeoutSeconds   int                   `json:"timeout_seconds,omitempty" jsonschema:"Give up after this many seconds (default 25, at most 120). A WebSocket then answers with what had arrived."`
+	MaxResponseBytes int                   `json:"max_response_bytes,omitempty" jsonschema:"Return at most this much of the body, or of the messages of a WebSocket (default 262144, at most 1048576)."`
 }
 
 // RequestOutput is the site's answer with every credential removed. It never carries a cookie, a token or a Set-Cookie.
@@ -96,6 +99,11 @@ type RequestOutput struct {
 	Redactions   int                 `json:"redactions"`
 	Withheld     bool                `json:"withheld,omitempty"`
 	FinalPath    string              `json:"final_path,omitempty"`
+	Messages     []proxy.Message     `json:"messages,omitempty"`      // WebSocket: what the site sent, in order
+	MessagesSent int                 `json:"messages_sent,omitempty"` // WebSocket: how many of the agent's messages went out
+	Ended        string              `json:"ended,omitempty"`         // WebSocket: until | closed | timeout | limit
+	CloseCode    int                 `json:"close_code,omitempty"`
+	CloseReason  string              `json:"close_reason,omitempty"`
 	Hint         string              `json:"hint,omitempty"`
 }
 

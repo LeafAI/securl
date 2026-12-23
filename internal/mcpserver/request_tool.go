@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/url"
 	"time"
 
@@ -34,7 +35,8 @@ func (s *Server) request(ctx context.Context, _ *mcp.CallToolRequest, in Request
 	if in.MaxResponseBytes < 0 || in.MaxResponseBytes > maxResponseBytesCap {
 		return nil, errf("invalid_argument", false, "max_response_bytes must be between 1 and %d", maxResponseBytesCap)
 	}
-	base, terr := s.siteBase(in.URL)
+	siteURL, isWS := webSocketSite(in.URL)
+	base, terr := s.siteBase(siteURL)
 	if terr != nil {
 		return nil, terr
 	}
@@ -60,11 +62,20 @@ func (s *Server) request(ctx context.Context, _ *mcp.CallToolRequest, in Request
 		guard = g.GuardRequest
 	}
 	px := &proxy.Proxy{HC: s.grantClient(s.hc, base, sess.ApprovalID), MaxResponseBytes: in.MaxResponseBytes}
-	res, err := px.Do(ctx, sess, proxy.Request{
+	send := px.Do
+	var handshake []*http.Cookie
+	if isWS {
+		send = px.WebSocket
+		if c, ok := driver.(site.WebSocketCookies); ok {
+			handshake = c.WebSocketCookies(sess)
+		}
+	}
+	res, err := send(ctx, sess, proxy.Request{
 		Base: base, Method: in.Method, Path: in.Path, Query: multiValues(in.Query), Headers: in.Headers,
 		JSON: in.JSON, Form: multiValues(in.Form), Text: in.Text, Base64: in.Base64,
 		FollowRedirects: in.FollowRedirects, Timeout: time.Duration(in.TimeoutSeconds) * time.Second,
 		SecondFactor: factor, CSRF: csrf, Guard: guard,
+		Messages: in.Messages, Until: in.Until, HandshakeCookies: handshake,
 	})
 	if err != nil {
 		if sess.ApprovalID != "" {
@@ -88,13 +99,32 @@ func (s *Server) request(ctx context.Context, _ *mcp.CallToolRequest, in Request
 		k.refused.refuse(site.Key(base), sess.ApprovalID)
 	}
 	s.audit.Record(audit.Event{Event: "request", Site: siteName, Host: base.Host, Method: in.Method, Path: res.FinalPathOr(in.Path),
-		Status: res.Status, Bytes: res.TotalBytes, SecondFactor: factor != nil, CSRF: res.CSRFSent})
+		Status: res.Status, Bytes: res.TotalBytes, SecondFactor: factor != nil, CSRF: res.CSRFSent, WebSocket: isWS, Count: res.MessagesSent})
 	out := RequestOutput{Status: res.Status, Headers: res.Headers, Body: res.Body, BodyIsBase64: res.BodyIsBase64,
-		Truncated: res.Truncated, TotalBytes: res.TotalBytes, Redactions: res.Redactions, Withheld: res.Withheld, FinalPath: res.FinalPath}
+		Truncated: res.Truncated, TotalBytes: res.TotalBytes, Redactions: res.Redactions, Withheld: res.Withheld, FinalPath: res.FinalPath,
+		Messages: res.Messages, MessagesSent: res.MessagesSent, Ended: res.Ended, CloseCode: res.CloseCode, CloseReason: res.CloseReason}
 	if res.Status == 401 {
 		out.Hint = requestExpiredHint
 	}
 	return out, nil
+}
+
+// webSocketSite turns a ws:// or wss:// URL into the http:// or https:// one of the same site, whose session it uses, so that every
+// rule about sites and hosts sees the address it knows.
+func webSocketSite(raw string) (string, bool) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return raw, false
+	}
+	switch u.Scheme {
+	case "ws":
+		u.Scheme = "http"
+	case "wss":
+		u.Scheme = "https"
+	default:
+		return raw, false
+	}
+	return u.String(), true
 }
 
 // archeryDriver is the driver name of Archery, the one site the request tool refuses unless the owner allows it.

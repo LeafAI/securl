@@ -207,14 +207,16 @@ does not get around it. The switch is the owner's: the agent cannot set it, and 
 Input
 ```jsonc
 { "type":"object", "required":["url","method","path"], "additionalProperties":false, "properties":{
-  "url":    {"type":"string","description":"Any URL on the site; scheme+host(+port) identify it."},
-  "method": {"type":"string","description":"GET, HEAD, POST, PUT, PATCH, DELETE or OPTIONS."},
+  "url":    {"type":"string","description":"Any URL on the site; scheme+host(+port) identify it. wss:// or ws:// opens a WebSocket (see below)."},
+  "method": {"type":"string","description":"GET, HEAD, POST, PUT, PATCH, DELETE or OPTIONS. A WebSocket is opened with GET."},
   "path":   {"type":"string","description":"Absolute path starting with /. No query, no host, no fragment, no .. segment."},
   "query":  {"type":"object","description":"Each name maps to a string or a list of strings."},
   "headers":{"type":"object","description":"Ordinary headers. Cookie, Authorization, X-Ga-Code, Host, Content-Length, Transfer-Encoding, Connection, Upgrade, TE, Expect, Accept-Encoding, Trailer, Keep-Alive and any header the session itself sets are refused."},
   "json":   {"description":"A JSON body (any JSON value; large integers keep their exact text)."},
   "form":   {"type":"object","description":"A form-encoded body."},
   "text":   {"type":"string"}, "base64": {"type":"string","description":"A binary body, standard base64."},
+  "messages":{"type":"array","items":{"type":"string"},"description":"WebSocket only: text messages to send, in order."},
+  "until":{"type":"string","description":"WebSocket only: stop as soon as this text has arrived."},
   "follow_redirects":{"type":"boolean","default":false},
   "timeout_seconds":{"type":"integer","maximum":120,"description":"Default 25."},
   "max_response_bytes":{"type":"integer","maximum":1048576,"description":"Default 262144."} } }
@@ -241,6 +243,29 @@ headers. A cookie the site rotates is kept for the next call (and stored in the 
 **Limits, stated plainly:** this is a safety net. A server that transforms a value in a way not listed can still echo
 it; the layers that do not depend on the scrubber are that the agent cannot send credentials, can only reach the
 session's own site (an absolute path on that origin), and never follows a redirect off the site or down from https.
+
+**A WebSocket (a `wss://` or `ws://` url).** The call opens a WebSocket on the `https://` or `http://` site of the same host, with that
+site's session, sends `messages` in order and answers once, with everything the site sent. There is no connection left open between calls.
+```jsonc
+{ "status":101, "messages":[ {"text":"..."}, {"text":"AAH/","is_base64":true} ], "messages_sent":2,
+  "ended":"until",                              // until | closed | timeout | limit
+  "close_code":1000, "close_reason":"...",      // when the site closed it
+  "redactions":0, "withheld":false, "truncated":false, "total_bytes":321, "headers":{}, "final_path":"/term" }
+```
+- `method` is `GET`; a body and `follow_redirects` are refused. At most 200 messages and 1 MiB are sent. `Sec-WebSocket-Protocol` may be given
+  as a header to ask for a subprotocol, but not one that carries a bearer token; `Origin` is the site's own unless one is given. The other
+  handshake headers are the gateway's.
+- A site that reads the credential of a handshake from a cookie gets it there as well (KubeSphere's terminal: `token`), for the handshake only.
+- `ended: timeout` is an answer, not an error: `messages` holds what had arrived. Set `until` to stop earlier, to text that none of your own
+  messages contains, because a terminal repeats what it is sent. `ended: limit` means `max_response_bytes` was reached.
+- A site that refuses the handshake answers as for any request: its `status`, `headers` and `body`.
+- Every message is scrubbed like a body. A credential that arrives split over several messages cannot be cut out of them, so then no message
+  is returned and `withheld` is true; a binary message that holds one is left out, also with `withheld`.
+- A site whose driver judges each request (a Vault site) takes no WebSocket, because the driver could not judge the messages. Archery is
+  refused as above.
+- The messages can do whatever the person's account can do there (a terminal runs commands). The person's approval is checked when the
+  connection is opened; one that is withdrawn after that does not cut it, but it ends with the call, after at most 120 seconds.
+- The audit log says that it was a WebSocket and how many messages were sent (`websocket`, `count`), never their text.
 
 **A one-time code on every request (a site whose driver asks for it).** Some sites check the code of an authenticator in a header of
 their calls, not only at login (an admin console that checks it on the calls that matter and ignores it on the others). For such a

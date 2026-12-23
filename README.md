@@ -687,6 +687,7 @@ policies and audit trail as an agent, and its answer never carries a credential.
 ```
 securl session open --url https://gitlab.corp.example --reason "list merge requests"
 securl request --url https://gitlab.corp.example --method GET --path /api/v4/user
+securl request --url wss://app.corp.example --method GET --path /ws --messages hello --until done   # a WebSocket
 securl db query --target gm-dev-pg --sql @query.sql
 securl archery run-sql --url https://archery.corp.example --instance x --database y --title t --sql - < change.sql
 ```
