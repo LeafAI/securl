@@ -163,6 +163,7 @@ func auditArguments(in any) map[string]any {
 		m["limit"] = i.Limit
 		m["after_message_id"] = i.AfterMessageID
 		m["wait"] = i.Wait
+		m["wait_message"] = i.WaitMessage
 	}
 	return m
 }

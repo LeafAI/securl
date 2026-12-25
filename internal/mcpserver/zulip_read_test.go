@@ -265,3 +265,47 @@ func TestZulipReadWaitOnEmptyChannel(t *testing.T) {
 		t.Fatalf("expected first message, got %v", out)
 	}
 }
+
+func TestZulipReadWaitMessageCollectsTargetCount(t *testing.T) {
+	withFastZulipWait(t, 2*time.Second, 15*time.Millisecond)
+	e := withZulip(t, true, nil)
+	e.api.Say("Dev Team", "t", "Alice", 1, "old")
+	go func() {
+		time.Sleep(30 * time.Millisecond)
+		e.api.Say("Dev Team", "t", "Bob", 2, "n1")
+		time.Sleep(30 * time.Millisecond)
+		e.api.Say("Dev Team", "t", "Bob", 2, "n2")
+		time.Sleep(30 * time.Millisecond)
+		e.api.Say("Dev Team", "t", "Bob", 2, "n3")
+	}()
+	out, isErr := zread(t, e, map[string]any{"wait_message": 3})
+	if isErr {
+		t.Fatal(out)
+	}
+	m := msgs(out)
+	if len(m) != 3 || m[0]["text"] != "n1" || m[2]["text"] != "n3" {
+		t.Fatalf("expected 3 new messages, got %v", out)
+	}
+}
+
+func TestZulipReadWaitMessageReturnsPartialOnTimeout(t *testing.T) {
+	withFastZulipWait(t, 120*time.Millisecond, 20*time.Millisecond)
+	e := withZulip(t, true, nil)
+	id := e.api.Say("Dev Team", "t", "Alice", 1, "old")
+	e.api.Say("Dev Team", "t", "Bob", 2, "n1")
+	out, isErr := zread(t, e, map[string]any{"after_message_id": id, "wait": 100, "wait_message": 3})
+	if isErr {
+		t.Fatal(out)
+	}
+	m := msgs(out)
+	if len(m) != 1 || m[0]["text"] != "n1" {
+		t.Fatalf("expected partial message on timeout, got %v", out)
+	}
+}
+
+func TestZulipReadWaitMessageRefusesNegative(t *testing.T) {
+	e := withZulip(t, true, nil)
+	if out, isErr := zread(t, e, map[string]any{"wait_message": -1}); !isErr || out["code"] != "invalid_argument" {
+		t.Fatalf("expected invalid_argument for negative wait_message, got %v %v", isErr, out)
+	}
+}
