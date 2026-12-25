@@ -34,8 +34,20 @@ func IsRedirect(code int) bool {
 
 func SameSite(base, u *url.URL) bool { return u.Scheme == base.Scheme && HostPort(u) == HostPort(base) }
 
+// Explained is a refusal in securl's own words. They name hosts and HTTP statuses only, never a value that was sent or
+// received, so they may be logged where an error from a site may not.
+type Explained interface {
+	error
+	Explain() string
+}
+
+type refusal struct{ error }
+
+func (r refusal) Explain() string { return r.Error() }
+func (r refusal) Unwrap() error   { return r.error }
+
 func Rejected(format string, a ...any) error {
-	return fmt.Errorf("%w: "+format, append([]any{site.ErrLoginRejected}, a...)...)
+	return refusal{fmt.Errorf("%w: "+format, append([]any{site.ErrLoginRejected}, a...)...)}
 }
 
 // Fetch makes one request through nc (which does not follow redirects) and returns the answer with its body read.

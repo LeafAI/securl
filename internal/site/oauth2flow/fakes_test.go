@@ -3,6 +3,7 @@ package oauth2flow
 import (
 	"context"
 	"fmt"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -29,6 +30,8 @@ type gitlabOpts struct {
 	tamperClient bool   // the consent form carries another client_id than the request
 	signInBroken bool   // authorize answers with the sign-in page even for a signed-in session
 	otherPath    string // authorize redirects to this path of GitLab itself instead of the callback
+	redirectPage bool   // newer GitLab: the code goes back in a 200 "Redirecting" page, not in a 302
+	pageTarget   string // with redirectPage, the page points here instead of at the callback
 }
 
 type fakeGitLab struct {
@@ -166,7 +169,16 @@ func (g *fakeGitLab) redirectBack(w http.ResponseWriter, r *http.Request, q url.
 	v.Set("code", code)
 	v.Set("state", q.Get("state"))
 	back.RawQuery = v.Encode()
-	http.Redirect(w, r, back.String(), 302)
+	if !g.o.redirectPage {
+		http.Redirect(w, r, back.String(), 302)
+		return
+	}
+	target := back.String()
+	if g.o.pageTarget != "" {
+		target = strings.Replace(g.o.pageTarget, "STATE", url.QueryEscape(q.Get("state")), 1)
+	}
+	fmt.Fprintf(w, "<header><h1>\nRedirecting\n</h1></header>\n<div>\n<a href=\"%s\">Click here to redirect to %s</a>\n</div>\n<script>window.location = 0;</script>",
+		html.EscapeString(target), html.EscapeString(target))
 }
 
 func (g *fakeGitLab) redeem(code string) bool {
