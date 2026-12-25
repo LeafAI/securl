@@ -334,7 +334,7 @@ they were; the first is audited as `session_dropped`.
 | `dingtalk_targets` / `dingtalk_send` | `group`, `text` | the configured groups; `{sent}`. Send only, no read (section 8) |
 | `redis_targets` / `redis_query` / `redis_exec` | `target` / `target`, `command[]` / + `reason` | the configured servers; the value of one allowlisted command, marked untrusted; a change, with a note to the team |
 | `rocketmq_targets` / `rocketmq_read` | – / `target`, `topic`, `limit?` | the configured clusters and topics; the newest messages, newest first, untrusted, nothing consumed |
-| `zulip_targets` / `zulip_send` / `zulip_read` | `server`, `channel`, `topic`, `text` / `topic?`, `limit?`, `after_message_id?`, `wait?` | the configured servers and channels; `{sent, message_id}`; messages marked untrusted (see section 8) |
+| `zulip_targets` / `zulip_send` / `zulip_read` | `server`, `channel`, `topic`, `text` / `topic?`, `limit?`, `after_message_id?`, `wait?`, `wait_message?` | the configured servers and channels; `{sent, message_id}`; messages marked untrusted (see section 8) |
 | `telegram_targets` / `telegram_send` / `telegram_read` | `bot`, `chat`, `text` / `limit?`, `wait_seconds?` | the configured bots and chats; `{sent, message_id}`; messages marked untrusted (see section 8) |
 | `archery_query` | `url`, `instance`, `db`, `sql`, `limit` | rows (read-only query endpoint, no approval) |
 | `archery_run_sql` | `url`, `instance`, `db`, `sql`, `remark`, `wait_timeout_s?` | execution result (sync) |

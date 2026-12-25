@@ -220,8 +220,8 @@ var (
 )
 
 func (s *Server) doZulipRead(ctx context.Context, in ZulipReadInput) (any, *ToolError) {
-	if in.Limit < 0 || in.AfterMessageID < 0 || in.Wait < 0 {
-		return nil, errf("invalid_argument", false, "limit, after_message_id and wait are not negative")
+	if in.Limit < 0 || in.AfterMessageID < 0 || in.Wait < 0 || in.WaitMessage < 0 {
+		return nil, errf("invalid_argument", false, "limit, after_message_id, wait and wait_message are not negative")
 	}
 	if in.Topic != "" {
 		if err := config.ValidZulipTopic(in.Topic); err != nil {
@@ -243,7 +243,14 @@ func (s *Server) doZulipRead(ctx context.Context, in ZulipReadInput) (any, *Tool
 	}
 	limit = min(limit, c.srv.MaxReadMessages())
 	afterID := in.AfterMessageID
+	target := 0
+	if in.WaitMessage > 0 {
+		target = min(in.WaitMessage, limit)
+	}
 	wait := min(time.Duration(in.Wait)*time.Second, zulipMaxWait)
+	if wait <= 0 && target > 0 {
+		wait = zulipMaxWait
+	}
 	if wait <= 0 {
 		got, err := c.client.Read(ctx, zulip.ReadQuery{Channel: c.channel.Channel, Topic: in.Topic, Limit: limit, AfterID: afterID})
 		if err != nil {
@@ -251,8 +258,12 @@ func (s *Server) doZulipRead(ctx context.Context, in ZulipReadInput) (any, *Tool
 		}
 		return zulipReadOutput(got), nil
 	}
+	if target == 0 {
+		target = 1
+	}
 	// When waiting without after_message_id, snapshot the current newest message ID first
 	// so we wait for something newer rather than returning existing history.
+	var last zulip.ReadResult
 	if afterID == 0 {
 		snap, err := c.client.Read(ctx, zulip.ReadQuery{Channel: c.channel.Channel, Topic: in.Topic, Limit: 1})
 		if err != nil {
@@ -266,7 +277,8 @@ func (s *Server) doZulipRead(ctx context.Context, in ZulipReadInput) (any, *Tool
 		if err != nil {
 			return nil, s.zulipErr(c, err)
 		}
-		if len(got.Messages) > 0 {
+		last = got
+		if len(got.Messages) >= target {
 			return zulipReadOutput(got), nil
 		}
 	}
@@ -274,7 +286,7 @@ func (s *Server) doZulipRead(ctx context.Context, in ZulipReadInput) (any, *Tool
 	for {
 		left := time.Until(deadline)
 		if left <= 0 {
-			return zulipReadOutput(zulip.ReadResult{}), nil
+			return zulipReadOutput(last), nil
 		}
 		step := zulipPollInterval
 		if step > left {
@@ -284,14 +296,15 @@ func (s *Server) doZulipRead(ctx context.Context, in ZulipReadInput) (any, *Tool
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return zulipReadOutput(zulip.ReadResult{}), nil
+			return zulipReadOutput(last), nil
 		case <-timer.C:
 		}
 		got, err := c.client.Read(ctx, zulip.ReadQuery{Channel: c.channel.Channel, Topic: in.Topic, Limit: limit, AfterID: afterID})
 		if err != nil {
 			return nil, s.zulipErr(c, err)
 		}
-		if len(got.Messages) > 0 {
+		last = got
+		if len(got.Messages) >= target {
 			return zulipReadOutput(got), nil
 		}
 	}
