@@ -8,12 +8,14 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/LeafAI/securl/internal/site"
+	"github.com/LeafAI/securl/internal/site/oauthcore"
 	"github.com/LeafAI/securl/internal/totp"
 	"github.com/LeafAI/securl/internal/vault"
 )
@@ -463,6 +465,10 @@ func Run(ctx context.Context, d site.Driver, base *url.URL, ask site.Asker, hc *
 	if err != nil {
 		if tracked.err != nil {
 			return nil, tracked.err
+		}
+		var said oauthcore.Explained
+		if errors.As(err, &said) {
+			log.Printf("securl: login to %s failed: %s", base.Host, said.Explain())
 		}
 		for _, kind := range []error{site.ErrBadCredentials, site.ErrUnreachable, site.ErrLoginRejected} {
 			if errors.Is(err, kind) {

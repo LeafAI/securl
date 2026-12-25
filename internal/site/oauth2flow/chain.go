@@ -98,8 +98,12 @@ func (d *driver) fresh(ctx context.Context, nc *http.Client, base *url.URL) (*si
 	rec := oauthcore.NewRecorder(base)
 	cur, afterIDP, consented := d.start(base), false, false
 	method, form := http.MethodGet, url.Values(nil)
+	state := "" // of the authorization request the chain is on: what GitLab hands back must carry it
 	for hop := 0; hop < maxHops+2; hop++ {
 		onSite := oauthcore.SameSite(base, cur)
+		if d.isIDP(cur) && cur.Query().Get("state") != "" {
+			state = cur.Query().Get("state")
+		}
 		if !onSite && !d.isIDP(cur) {
 			return nil, oauthcore.Rejected("the login chain led to %s, which is neither the site nor the idp", cur.Host)
 		}
@@ -111,6 +115,12 @@ func (d *driver) fresh(ctx context.Context, nc *http.Client, base *url.URL) (*si
 			rec.Add(resp.Cookies(), afterIDP)
 		} else {
 			afterIDP = true
+		}
+		if !onSite && resp.StatusCode == 200 && cur.Path == d.authorizePath() {
+			if next := returnLink(cur, base, body, state); next != nil {
+				method, form, cur = http.MethodGet, nil, next
+				continue
+			}
 		}
 		if !onSite && resp.StatusCode == 200 && cur.Path == d.authorizePath() && method == http.MethodGet {
 			if consented {
@@ -152,6 +162,29 @@ func (d *driver) finish(status int, onSite bool, base *url.URL, rec *oauthcore.R
 		return nil, oauthcore.Rejected("%s did not issue a session cookie", base.Host)
 	}
 	return s, nil
+}
+
+var (
+	linkRe        = regexp.MustCompile(`(?is)<a\b[^>]*>`)
+	redirectingRe = regexp.MustCompile(`(?is)<h1[^>]*>\s*Redirecting\s*</h1>`)
+)
+
+// returnLink finds where GitLab's "Redirecting" page leads: newer versions hand the code back in a 200 page with a link and a
+// script instead of a 302. Only a link back to the site that carries a code and the state of the request just made is taken.
+func returnLink(cur, base *url.URL, page, state string) *url.URL {
+	if state == "" || !redirectingRe.MatchString(page) {
+		return nil
+	}
+	for _, tag := range linkRe.FindAllString(page, -1) {
+		u, err := cur.Parse(attr(tag, "href"))
+		if err != nil || !oauthcore.SameSite(base, u) {
+			continue
+		}
+		if q := u.Query(); q.Get("code") != "" && q.Get("state") == state {
+			return u
+		}
+	}
+	return nil
 }
 
 type consentForm struct {
