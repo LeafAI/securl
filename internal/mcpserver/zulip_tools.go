@@ -213,9 +213,15 @@ func (s *Server) zulipRead(ctx context.Context, _ *mcp.CallToolRequest, in Zulip
 	return res, terr
 }
 
+// zulipMaxWait and zulipPollInterval bound how long and how often zulip_read polls when Wait > 0.
+var (
+	zulipMaxWait      = maxWaitSeconds * time.Second
+	zulipPollInterval = time.Second
+)
+
 func (s *Server) doZulipRead(ctx context.Context, in ZulipReadInput) (any, *ToolError) {
-	if in.Limit < 0 || in.AfterMessageID < 0 {
-		return nil, errf("invalid_argument", false, "limit and after_message_id are not negative")
+	if in.Limit < 0 || in.AfterMessageID < 0 || in.Wait < 0 {
+		return nil, errf("invalid_argument", false, "limit, after_message_id and wait are not negative")
 	}
 	if in.Topic != "" {
 		if err := config.ValidZulipTopic(in.Topic); err != nil {
@@ -236,11 +242,59 @@ func (s *Server) doZulipRead(ctx context.Context, in ZulipReadInput) (any, *Tool
 		limit = c.srv.ReadMessages()
 	}
 	limit = min(limit, c.srv.MaxReadMessages())
-	got, err := c.client.Read(ctx, zulip.ReadQuery{Channel: c.channel.Channel, Topic: in.Topic, Limit: limit, AfterID: in.AfterMessageID})
-	if err != nil {
-		return nil, s.zulipErr(c, err)
+	afterID := in.AfterMessageID
+	wait := min(time.Duration(in.Wait)*time.Second, zulipMaxWait)
+	if wait <= 0 {
+		got, err := c.client.Read(ctx, zulip.ReadQuery{Channel: c.channel.Channel, Topic: in.Topic, Limit: limit, AfterID: afterID})
+		if err != nil {
+			return nil, s.zulipErr(c, err)
+		}
+		return zulipReadOutput(got), nil
 	}
-	return zulipReadOutput(got), nil
+	// When waiting without after_message_id, snapshot the current newest message ID first
+	// so we wait for something newer rather than returning existing history.
+	if afterID == 0 {
+		snap, err := c.client.Read(ctx, zulip.ReadQuery{Channel: c.channel.Channel, Topic: in.Topic, Limit: 1})
+		if err != nil {
+			return nil, s.zulipErr(c, err)
+		}
+		if len(snap.Messages) > 0 {
+			afterID = snap.Messages[len(snap.Messages)-1].ID
+		}
+	} else {
+		got, err := c.client.Read(ctx, zulip.ReadQuery{Channel: c.channel.Channel, Topic: in.Topic, Limit: limit, AfterID: afterID})
+		if err != nil {
+			return nil, s.zulipErr(c, err)
+		}
+		if len(got.Messages) > 0 {
+			return zulipReadOutput(got), nil
+		}
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		left := time.Until(deadline)
+		if left <= 0 {
+			return zulipReadOutput(zulip.ReadResult{}), nil
+		}
+		step := zulipPollInterval
+		if step > left {
+			step = left
+		}
+		timer := time.NewTimer(step)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return zulipReadOutput(zulip.ReadResult{}), nil
+		case <-timer.C:
+		}
+		got, err := c.client.Read(ctx, zulip.ReadQuery{Channel: c.channel.Channel, Topic: in.Topic, Limit: limit, AfterID: afterID})
+		if err != nil {
+			return nil, s.zulipErr(c, err)
+		}
+		if len(got.Messages) > 0 {
+			return zulipReadOutput(got), nil
+		}
+	}
 }
 
 func zulipReadOutput(r zulip.ReadResult) ZulipReadOutput {

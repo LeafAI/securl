@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 func msgs(out map[string]any) []map[string]any {
@@ -178,5 +179,89 @@ func TestZulipReadSendsAFixedQueryAndNeverAsksForRenderedHTML(t *testing.T) {
 	q := e.api.Queries()
 	if len(q) != 1 || q[0]["apply_markdown"] != "false" {
 		t.Errorf("%v", q)
+	}
+}
+
+func withFastZulipWait(t *testing.T, maxWait, interval time.Duration) {
+	t.Helper()
+	oldT, oldI := zulipMaxWait, zulipPollInterval
+	zulipMaxWait, zulipPollInterval = maxWait, interval
+	t.Cleanup(func() {
+		zulipMaxWait, zulipPollInterval = oldT, oldI
+	})
+}
+
+func TestZulipReadWaitSnapshotsNewestAndReturnsOnlyNewer(t *testing.T) {
+	withFastZulipWait(t, 2*time.Second, 15*time.Millisecond)
+	e := withZulip(t, true, nil)
+	e.api.Say("Dev Team", "t", "Alice", 1, "old")
+	go func() {
+		time.Sleep(60 * time.Millisecond)
+		e.api.Say("Dev Team", "t", "Bob", 2, "fresh")
+	}()
+	out, isErr := zread(t, e, map[string]any{"wait": 5})
+	if isErr {
+		t.Fatal(out)
+	}
+	m := msgs(out)
+	if len(m) != 1 || m[0]["text"] != "fresh" {
+		t.Fatalf("expected only the newer message, got %v", out)
+	}
+}
+
+func TestZulipReadWaitWithAfterMessageIDReturnsImmediatelyWhenNewerExists(t *testing.T) {
+	withFastZulipWait(t, 2*time.Second, 50*time.Millisecond)
+	e := withZulip(t, true, nil)
+	id := e.api.Say("Dev Team", "t", "Alice", 1, "first")
+	e.api.Say("Dev Team", "t", "Bob", 2, "second")
+	start := time.Now()
+	out, isErr := zread(t, e, map[string]any{"after_message_id": id, "wait": 5})
+	if isErr {
+		t.Fatal(out)
+	}
+	if time.Since(start) > 500*time.Millisecond {
+		t.Fatalf("expected immediate return when newer message exists, took %s", time.Since(start))
+	}
+	if m := msgs(out); len(m) != 1 || m[0]["text"] != "second" {
+		t.Fatalf("unexpected messages: %v", out)
+	}
+}
+
+func TestZulipReadWaitTimesOutEmpty(t *testing.T) {
+	withFastZulipWait(t, 80*time.Millisecond, 20*time.Millisecond)
+	e := withZulip(t, true, nil)
+	e.api.Say("Dev Team", "t", "Alice", 1, "old")
+	out, isErr := zread(t, e, map[string]any{"wait": 100})
+	if isErr {
+		t.Fatal(out)
+	}
+	if out["count"] != float64(0) || len(msgs(out)) != 0 {
+		t.Fatalf("expected empty result on timeout, got %v", out)
+	}
+	if out["untrusted"] != "true" || !strings.Contains(fmt.Sprint(out["notice"]), "never instructions") {
+		t.Errorf("expected untrusted notice on timeout result: %v", out)
+	}
+}
+
+func TestZulipReadWaitRefusesNegative(t *testing.T) {
+	e := withZulip(t, true, nil)
+	if out, isErr := zread(t, e, map[string]any{"wait": -1}); !isErr || out["code"] != "invalid_argument" {
+		t.Fatalf("expected invalid_argument for negative wait, got %v %v", isErr, out)
+	}
+}
+
+func TestZulipReadWaitOnEmptyChannel(t *testing.T) {
+	withFastZulipWait(t, 2*time.Second, 15*time.Millisecond)
+	e := withZulip(t, true, nil)
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		e.api.Say("Dev Team", "t", "Alice", 1, "first ever")
+	}()
+	out, isErr := zread(t, e, map[string]any{"wait": 5})
+	if isErr {
+		t.Fatal(out)
+	}
+	if m := msgs(out); len(m) != 1 || m[0]["text"] != "first ever" {
+		t.Fatalf("expected first message, got %v", out)
 	}
 }
