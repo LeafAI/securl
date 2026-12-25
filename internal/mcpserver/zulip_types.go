@@ -39,6 +39,7 @@ type ZulipReadInput struct {
 	Topic          string `json:"topic,omitempty" jsonschema:"Read only this topic. Leave it out to read every topic of the channel together; each message says which topic it is in."`
 	Limit          int    `json:"limit,omitempty" jsonschema:"At most this many messages, oldest first (default 50, at most 100)."`
 	AfterMessageID int64  `json:"after_message_id,omitempty" jsonschema:"Only messages newer than this message_id: pass the last one you were given to read on. Nothing is consumed, so reading again without it returns the newest messages again."`
+	Wait           int    `json:"wait,omitempty" jsonschema:"When nothing new has been said, poll for up to this many seconds (at most 25) until a newer message arrives. Without after_message_id, snapshots the current newest message first and waits for anything newer."`
 }
 
 // ZulipMessage is one thing somebody said. Every field here was written by a person or a program in the channel, not by securl.
