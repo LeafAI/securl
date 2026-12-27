@@ -55,26 +55,18 @@ jobs:
         run: |
           P12_PASSWORD="$(openssl rand -hex 24)"
           echo "::add-mask::$P12_PASSWORD"
-          echo "MACOS_CODESIGN_CERT_PASSWORD=$P12_PASSWORD" >> "$GITHUB_ENV"
-          for kind in application installer; do
-            name="securl throwaway $kind signing"
-            P12_PASSWORD="$P12_PASSWORD" scripts/macos-signing-cert.sh "$kind" "$name" 2 "$RUNNER_TEMP/$kind"
-            p12="$(base64 < "$RUNNER_TEMP/$kind/signing.p12" | tr -d '\n')"
-            echo "::add-mask::$p12"
-            if [ "$kind" = application ]; then
-              printf 'MACOS_CODESIGN_CERT_P12=%s\nMACOS_CODESIGN_IDENTITY=%s\n' "$p12" "$name" >> "$GITHUB_ENV"
-            else
-              printf 'MACOS_INSTALLER_CERT_P12=%s\nMACOS_INSTALLER_IDENTITY=%s\n' "$p12" "$name" >> "$GITHUB_ENV"
-            fi
-          done
+          name="securl throwaway signing"
+          P12_PASSWORD="$P12_PASSWORD" scripts/macos-signing-cert.sh "$name" 2 "$RUNNER_TEMP/throwaway"
+          p12="$(base64 < "$RUNNER_TEMP/throwaway/signing.p12" | tr -d '\n')"
+          echo "::add-mask::$p12"
+          printf 'MACOS_CODESIGN_CERT_P12=%s\nMACOS_CODESIGN_CERT_PASSWORD=%s\nMACOS_CODESIGN_IDENTITY=%s\n' \
+            "$p12" "$P12_PASSWORD" "$name" >> "$GITHUB_ENV"
       - name: Import the project's certificate
         if: startsWith(env.TARGET, 'darwin/') && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
         env:
           MACOS_CODESIGN_CERT_P12: ${{ secrets.MACOS_CODESIGN_CERT_P12 }}
           MACOS_CODESIGN_CERT_PASSWORD: ${{ secrets.MACOS_CODESIGN_CERT_PASSWORD }}
           MACOS_CODESIGN_IDENTITY: ${{ secrets.MACOS_CODESIGN_IDENTITY }}
-          MACOS_INSTALLER_CERT_P12: ${{ secrets.MACOS_INSTALLER_CERT_P12 }}
-          MACOS_INSTALLER_IDENTITY: ${{ secrets.MACOS_INSTALLER_IDENTITY }}
         run: scripts/macos-signing-keychain.sh
       - name: Import the certificate of this run
         if: startsWith(env.TARGET, 'darwin/') && github.event_name == 'pull_request'
@@ -93,7 +85,7 @@ jobs:
             scripts/macos-pkg.sh "$VERSION" - "$bin" "$pkg"
           fi
           (cd dist && shasum -a 256 "$(basename "$pkg")" >> SHA256SUMS && shasum -a 1 "$(basename "$pkg")" >> SHA1SUMS)
-      - name: Check the signatures
+      - name: Check the signature of the binary
         if: startsWith(env.TARGET, 'darwin/')
         run: |
           if [ -z "${SECURL_SIGN_IDENTITY:-}" ]; then
@@ -101,10 +93,10 @@ jobs:
             exit 0
           fi
           pkg="$(ls dist/*.pkg)"
-          pkgutil --check-signature "$pkg" | grep -F "$SECURL_INSTALLER_IDENTITY"
           pkgutil --expand-full "$pkg" "$RUNNER_TEMP/expanded"
           codesign --verify --strict "$RUNNER_TEMP/expanded/securl-component.pkg/Payload/securl"
           codesign -dvv "$RUNNER_TEMP/expanded/securl-component.pkg/Payload/securl" 2>&1 | grep -E '^(Identifier|Authority)='
+          codesign -dvv "$RUNNER_TEMP/expanded/securl-component.pkg/Payload/securl" 2>&1 | grep -Fx "Authority=$SECURL_SIGN_IDENTITY"
       - uses: actions/upload-artifact@v4
         with:
           name: securl-${{ github.event_name == 'pull_request' && 'throwaway-signed-' || '' }}build

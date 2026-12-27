@@ -41,3 +41,18 @@ func TestReleaseBuildsOnlyAKnownSingleTarget(t *testing.T) {
 		t.Errorf("an unknown target was accepted: %v\n%s", err, b)
 	}
 }
+
+// A package signed with a self-signed certificate is called untrusted and `installer` refuses it, so it carries no signature,
+// whatever certificates the environment names.
+func TestThePackageIsNotSigned(t *testing.T) {
+	pkgSkip(t)
+	pkg, _ := buildPkg(t, nightlyVersion)
+	out, _ := exec.Command("pkgutil", "--check-signature", pkg).CombinedOutput()
+	if !bytes.Contains(out, []byte("Status: no signature")) {
+		t.Errorf("the package is signed: %s", out)
+	}
+	script, _ := os.ReadFile(pkgScript)
+	if bytes.Contains(script, []byte("productsign ")) {
+		t.Error("macos-pkg.sh signs the package")
+	}
+}
