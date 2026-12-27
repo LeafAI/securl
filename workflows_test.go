@@ -216,8 +216,8 @@ func TestNoJobThatRunsForAPullRequestCanReachTheKey(t *testing.T) {
 		if j.Environment == nil && name != "sign" {
 			continue
 		}
-		// `sign` is gated: a pull request makes build say publish=false, and `sign` needs publish=true
-		if name == "sign" && j.If == "needs.build.outputs.publish == 'true'" {
+		// `sign` and `macos` are gated: a pull request makes build say publish=false, and both need publish=true
+		if (name == "sign" || name == "macos") && j.If == "needs.build.outputs.publish == 'true'" {
 			continue
 		}
 		t.Errorf("job %s names an environment and is not gated by the decision of build", name)
@@ -465,17 +465,20 @@ func TestTheSumsHaveOneSourceInTheJobsThatSignAndPublish(t *testing.T) {
 	}
 }
 
-func TestTheMacJobHasNoSecretAndNoWriteAccess(t *testing.T) {
+func TestTheMacJobReadsOnlyTheCodeSigningSecretsAndCannotWrite(t *testing.T) {
 	w, raw := loadKeyed(t, ".github/workflows/nightly.yml")
 	for _, s := range w.Jobs["macos"].Steps {
 		for _, v := range s.Env {
-			if strings.Contains(v, "secrets.") {
-				t.Errorf("the macos step %q reads a secret: %s", s.Name, v)
+			if strings.Contains(v, "secrets.") && !strings.HasPrefix(v, "${{ secrets.MACOS_CODESIGN_") {
+				t.Errorf("the macos step %q reads a secret that is not for code signing: %s", s.Name, v)
 			}
 		}
 	}
-	if w.Jobs["macos"].Environment != nil {
-		t.Errorf("macos names an environment (%v): only sign does", w.Jobs["macos"].Environment)
+	if env, _ := w.Jobs["macos"].Environment.(string); env != "macos-signing" {
+		t.Errorf("macos names the environment %v: the certificate is in macos-signing, apart from the release key", env)
+	}
+	if got := w.Jobs["macos"].If; got != "needs.build.outputs.publish == 'true'" {
+		t.Errorf("macos runs only for a build that may be published; if: %q", got)
 	}
 	b, _ := os.ReadFile(".github/workflows/nightly.yml")
 	var perms struct {
@@ -497,5 +500,34 @@ func TestPublishUploadsThePackageAndItsUnversionedCopy(t *testing.T) {
 	b, _ := os.ReadFile("scripts/publish-nightly.sh")
 	if !strings.Contains(string(b), `"$dir"/securl_*`) {
 		t.Error("publish uploads securl_*, which holds the package under both names")
+	}
+}
+
+// The certificate is in an environment only master may use. The one-target build names it for a manual run of master and
+// nothing else, and a pull request signs with a certificate made for that run.
+func TestOnlyAManualMasterBuildReadsTheCodeSigningKey(t *testing.T) {
+	files, _ := filepath.Glob(".github/workflows/*.yml")
+	for _, f := range files {
+		b, _ := os.ReadFile(f)
+		if strings.Contains(string(b), "secrets.MACOS_CODESIGN_") && f != ".github/workflows/nightly.yml" && f != ".github/workflows/build-target.yml" {
+			t.Errorf("%s reads the code-signing key", f)
+		}
+	}
+	b, err := os.ReadFile(".github/workflows/build-target.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const gate = "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'"
+	raw := string(b)
+	for _, want := range []string{
+		"environment: ${{ " + gate + " && startsWith(inputs.target, 'darwin/') && 'macos-signing' || '' }}",
+		"if: startsWith(env.TARGET, 'darwin/') && " + gate,
+	} {
+		if !strings.Contains(raw, want) {
+			t.Errorf("build-target.yml must contain %q", want)
+		}
+	}
+	if strings.Count(raw, "secrets.") != 3 || strings.Contains(raw, "pull_request_target") {
+		t.Error("build-target.yml reads exactly the three code-signing secrets, never on pull_request_target")
 	}
 }

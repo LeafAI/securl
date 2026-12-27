@@ -34,6 +34,13 @@ fi
 
 # The platforms a person is likely to run an MCP server on. securl uses ssh as a tool, so it needs no more than a binary.
 targets=(linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64)
+# RELEASE_TARGET builds one of them only (the "Build one target" workflow).
+if [ -n "${RELEASE_TARGET:-}" ]; then
+  case " ${targets[*]} " in
+    *" $RELEASE_TARGET "*) targets=("$RELEASE_TARGET") ;;
+    *) echo "release.sh: RELEASE_TARGET must be one of: ${targets[*]}" >&2; exit 2 ;;
+  esac
+fi
 module="github.com/LeafAI/securl"
 
 rm -rf "$dir"
