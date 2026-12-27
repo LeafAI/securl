@@ -29,11 +29,11 @@
 # it and has no such variable in it: a script that runs as root must not take the choice of account, or of program, from an
 # environment.
 #
-# It is signed when SECURL_SIGN_IDENTITY, SECURL_INSTALLER_IDENTITY and SECURL_SIGN_KEYCHAIN name certificates
-# (scripts/macos-signing-keychain.sh): the binary, as com.leafai.securl, and the package. The project's certificates are
-# self-signed, not a Developer ID, so the first
-# double-click is still stopped by Gatekeeper (right-click, Open). The signature of SHA256SUMS (scripts/sign-release.sh)
-# shows who published the file; it is not something macOS looks at.
+# The binary is signed, as com.leafai.securl, when SECURL_SIGN_IDENTITY and SECURL_SIGN_KEYCHAIN name a certificate
+# (scripts/macos-signing-keychain.sh). The package is not signed: macOS calls a package signed with a self-signed certificate
+# untrusted, and `installer` refuses it, which is worse than no signature. That needs a Developer ID Installer certificate.
+# Without it the first double-click is stopped by Gatekeeper (right-click, Open). The signature of SHA256SUMS
+# (scripts/sign-release.sh) shows who published the file; it is not something macOS looks at.
 set -euo pipefail
 
 usage="usage: macos-pkg.sh [--test-hooks] <version> <arm64-binary> <amd64-binary> <output.pkg>"
@@ -216,9 +216,5 @@ rm -f "$out"
 productbuild --distribution "$work/Distribution" --package-path "$work" "$out" >/dev/null
 [ -s "$out" ] || die "no package was written"
 signed=no
-if [ -n "${SECURL_SIGN_IDENTITY:-}" ]; then
-  productsign --timestamp=none --keychain "$SECURL_SIGN_KEYCHAIN" --sign "${SECURL_INSTALLER_IDENTITY:?}" "$out" "$work/signed.pkg" >/dev/null
-  mv -f "$work/signed.pkg" "$out"
-  signed=yes
-fi
-echo "built $out ($hosts, installs /usr/local/bin/securl, signed: $signed)"
+[ -z "${SECURL_SIGN_IDENTITY:-}" ] || signed=yes
+echo "built $out ($hosts, installs /usr/local/bin/securl, binary signed: $signed, package signed: no)"

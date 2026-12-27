@@ -137,8 +137,6 @@ jobs:
           MACOS_CODESIGN_CERT_P12: ${{ secrets.MACOS_CODESIGN_CERT_P12 }}
           MACOS_CODESIGN_CERT_PASSWORD: ${{ secrets.MACOS_CODESIGN_CERT_PASSWORD }}
           MACOS_CODESIGN_IDENTITY: ${{ secrets.MACOS_CODESIGN_IDENTITY }}
-          MACOS_INSTALLER_CERT_P12: ${{ secrets.MACOS_INSTALLER_CERT_P12 }}
-          MACOS_INSTALLER_IDENTITY: ${{ secrets.MACOS_INSTALLER_IDENTITY }}
         run: scripts/macos-signing-keychain.sh
       - name: Make the package
         env:
@@ -162,7 +160,6 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           pkgutil --payload-files "dist/securl_${VERSION}_macos.pkg" | grep -x './securl'
-          pkgutil --check-signature "dist/securl_${VERSION}_macos.pkg" | grep -F "$SECURL_INSTALLER_IDENTITY"
           pkgutil --expand-full "dist/securl_${VERSION}_macos.pkg" /tmp/pkg-x
           codesign --verify --strict /tmp/pkg-x/securl-component.pkg/Payload/securl
           lipo -archs /tmp/pkg-x/securl-component.pkg/Payload/securl

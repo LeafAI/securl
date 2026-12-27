@@ -51,15 +51,13 @@ open securl_macos.pkg            # or: sudo installer -pkg securl_macos.pkg -tar
 securl version
 ```
 
-- **The package is not signed by Apple**, which needs a Developer ID certificate that this project does not have. The package and
-  the binary in it are signed with the project's own self-signed certificates
-  ([`keys/securl-installer.cer`](keys/securl-installer.cer) and [`keys/securl-codesign.cer`](keys/securl-codesign.cer)), so that
-  macOS sees each new version as the same program; `pkgutil --check-signature securl_macos.pkg` shows the signer,
-  and the fingerprint to compare is that of `openssl x509 -inform DER -in keys/securl-installer.cer -noout -fingerprint -sha256`.
-  macOS does not trust that certificate, so it will stop
+- **The package is not signed by Apple**, nor by anyone else: that needs a Developer ID certificate that this project does not have. macOS will stop
   the first double-click ("cannot be opened because it is from an unidentified developer"): right-click the file and choose Open,
   or allow it in System Settings, Privacy & Security. The signature of `SHA256SUMS` above is what shows who published the file, and
   it is checked by you, not by macOS. `sudo installer -pkg` is not stopped by Gatekeeper, and is the same installation.
+- **The program in it is signed** with the project's own self-signed certificate
+  ([`keys/securl-codesign.cer`](keys/securl-codesign.cer)), so that macOS sees each new version as the same program.
+  `codesign -dvv /usr/local/bin/securl` shows the signer.
 - **When it finishes, `securl daemon` is running** for you, and is started for every user of the Mac each time they log in. The
   package's last step makes one login agent for the machine, `/Library/LaunchAgents/com.leafai.securl.plist`, and loads it into the
   session of the person at the console. launchd runs it for each user as that user, so every user gets their own daemon, with their
@@ -123,7 +121,7 @@ before opening them.
 ## Build one platform on GitHub
 
 The **Build one target** workflow builds a single platform with the same scripts as nightly and publishes nothing. For macOS it
-also makes the installer package for that architecture, signed with the project's certificate when run on `master`:
+also makes the installer package for that architecture, with the binary signed when run on `master`:
 
 ```bash
 gh workflow run build-target.yml -R LeafAI/securl --ref master -f target=darwin/arm64
@@ -132,10 +130,9 @@ gh run download <run-id> -R LeafAI/securl -n securl-build -D securl-build
 
 The files are kept with the run. They are not listed in the signed `SHA256SUMS` of a release.
 
-The two signing certificates are made with `scripts/macos-signing-cert.sh`. Their private keys are only in the secrets of the
-`macos-signing` environment (`MACOS_CODESIGN_CERT_P12`, `MACOS_INSTALLER_CERT_P12`, their one password
-`MACOS_CODESIGN_CERT_PASSWORD`, `MACOS_CODESIGN_IDENTITY` and `MACOS_INSTALLER_IDENTITY`), which only `master` can use.
-Replacing them changes the identity macOS sees.
+The signing certificate is made with `scripts/macos-signing-cert.sh`. Its private key is only in the secrets of the
+`macos-signing` environment (`MACOS_CODESIGN_CERT_P12`, `MACOS_CODESIGN_CERT_PASSWORD`, `MACOS_CODESIGN_IDENTITY`), which
+only `master` can use. Replacing it changes the identity macOS sees.
 
 ## Linux packages (DEB / RPM)
 

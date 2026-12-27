@@ -469,7 +469,7 @@ func TestTheMacJobReadsOnlyTheCodeSigningSecretsAndCannotWrite(t *testing.T) {
 	w, raw := loadKeyed(t, ".github/workflows/nightly.yml")
 	for _, s := range w.Jobs["macos"].Steps {
 		for _, v := range s.Env {
-			if strings.Contains(v, "secrets.") && !strings.HasPrefix(v, "${{ secrets.MACOS_CODESIGN_") && !strings.HasPrefix(v, "${{ secrets.MACOS_INSTALLER_") {
+			if strings.Contains(v, "secrets.") && !strings.HasPrefix(v, "${{ secrets.MACOS_CODESIGN_") {
 				t.Errorf("the macos step %q reads a secret that is not for code signing: %s", s.Name, v)
 			}
 		}
@@ -509,7 +509,7 @@ func TestOnlyAManualMasterBuildReadsTheCodeSigningKey(t *testing.T) {
 	files, _ := filepath.Glob(".github/workflows/*.yml")
 	for _, f := range files {
 		b, _ := os.ReadFile(f)
-		if (strings.Contains(string(b), "secrets.MACOS_CODESIGN_") || strings.Contains(string(b), "secrets.MACOS_INSTALLER_")) && f != ".github/workflows/nightly.yml" && f != ".github/workflows/build-target.yml" {
+		if strings.Contains(string(b), "secrets.MACOS_CODESIGN_") && f != ".github/workflows/nightly.yml" && f != ".github/workflows/build-target.yml" {
 			t.Errorf("%s reads the code-signing key", f)
 		}
 	}
@@ -527,7 +527,7 @@ func TestOnlyAManualMasterBuildReadsTheCodeSigningKey(t *testing.T) {
 			t.Errorf("build-target.yml must contain %q", want)
 		}
 	}
-	if strings.Count(raw, "secrets.") != 5 || strings.Contains(raw, "pull_request_target") {
-		t.Error("build-target.yml reads exactly the five code-signing secrets, never on pull_request_target")
+	if strings.Count(raw, "secrets.") != 3 || strings.Contains(raw, "pull_request_target") {
+		t.Error("build-target.yml reads exactly the three code-signing secrets, never on pull_request_target")
 	}
 }
