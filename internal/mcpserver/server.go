@@ -105,7 +105,8 @@ type core struct {
 	tracker *archery.Tracker
 	keys    *keyring.MemoryPool
 
-	closer *closer // asks a person before saved sessions are closed
+	closer *closer      // asks a person before saved sessions are closed
+	ssh    *sshApprover // asks a person before an SSH key signs
 
 	telegram *telegramBots   // what each Telegram bot has been told and has sent; it ends with the vault being open
 	dingtalk *dingtalkGroups // the send window of each DingTalk group; it ends with the vault being open
@@ -257,6 +258,7 @@ func (s *Server) Close() {
 	if c != nil {
 		c.mgr.Close()
 		c.closer.mgr.Close()
+		c.ssh.mgr.Close()
 	}
 }
 
@@ -270,6 +272,7 @@ func (s *Server) Drain(limit time.Duration) {
 	if c != nil {
 		c.mgr.Drain(limit)
 		c.closer.mgr.Drain(limit)
+		c.ssh.mgr.Drain(limit)
 	}
 }
 
@@ -373,6 +376,9 @@ func (s *Server) register(m *mcp.Server) error {
 		},
 		func() error {
 			return addTool(m, s.observe, spec[ApprovalsOutput]{toolApprovalsEnd, "End all approvals", "End every approval now, so that each site needs a person again. Saved sessions and credentials are kept. Use it only when the user asked for it.", &mcp.ToolAnnotations{DestructiveHint: &destructive}}, s.approvalsEnd)
+		},
+		func() error {
+			return addTool(m, s.observe, spec[SSHKeysOutput]{toolSSHKeyList, "List SSH keys", "List the SSH keys securl holds: public keys, fingerprints, policies and whether each is approved now. A private key is never returned; keys are made, imported and exported by the owner with `securl ssh` in a terminal.", ro}, s.sshKeyList)
 		},
 		func() error {
 			return addTool(m, s.observe, spec[LogoutOutput]{toolSessionClose, "Close a session", "Ask the user to close the saved session for a URL (or all of them). Nothing is closed until the person has typed " + closeWord + " on a page opened from a protected link that names what goes: a database account is a password they typed and cannot be recovered. Returns pending until then; call again with the close_id (and the same url or all). A rejection closes nothing. Does nothing and asks nobody when there is no saved session to close. Cancelling a login that is still being opened needs no confirmation.", &mcp.ToolAnnotations{DestructiveHint: &destructive}}, s.logout)

@@ -12,6 +12,7 @@ const (
 	toolSessionClose    = "session_close"    // forget a session
 	toolApprovalsStatus = "approvals_status" // when the approvals end and what is approved
 	toolApprovalsEnd    = "approvals_end"    // end every approval now
+	toolSSHKeyList      = "ssh_key_list"     // the public side of the SSH keys
 	toolRequest         = "request"          // send an HTTP request to a site with the session's credentials; they never reach the agent
 	toolSiteList        = "site_list"        // which sites securl can reach
 	toolDBTargets       = "db_targets"       // the databases the owner has made reachable

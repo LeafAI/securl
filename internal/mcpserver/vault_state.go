@@ -79,6 +79,7 @@ func (s *Server) openCore() error {
 		Admit: s.admit, OnRound: s.onRound, OnTunnel: s.onTunnel, Unlock: unlock, Seal: sealing,
 	})
 	c.closer = newCloser(s, c, unlock, sealing)
+	c.ssh = newSSHApprover(s, c, unlock, sealing)
 	c.telegram = newTelegramBots()
 	c.dingtalk = newDingTalkGroups()
 	c.zulip = newZulipServers()
@@ -101,6 +102,7 @@ func (s *Server) closeCore() {
 	}
 	c.mgr.Close()
 	c.closer.mgr.Close()
+	c.ssh.mgr.Close()
 	c.keys.Forget()
 }
 

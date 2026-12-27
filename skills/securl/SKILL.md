@@ -463,6 +463,7 @@ carries a credential. With no arguments (or only `-config`), `securl` is still t
 | `session_close` | `securl session close` |
 | `approvals_status` | `securl approvals status` |
 | `approvals_end` | `securl approvals end` |
+| `ssh_key_list` | `securl ssh key-list` |
 | `site_list` | `securl site list` |
 | `request` | `securl request` |
 | `db_targets` | `securl db targets` |
@@ -506,6 +507,9 @@ carries a credential. With no arguments (or only `-config`), `securl` is still t
   for every session to go.
 - `securl approvals status` says when every approval ends and which sites are approved until then. It needs the vault open.
 - `securl approvals end` ends every approval now, so each site needs a person again. Use it only when the user asked.
+- `securl ssh key-list` lists the SSH keys securl holds: public keys, policies and which are approved. It needs the vault open.
+  The user makes, imports and exports keys with `securl ssh generate|import|export` in their own terminal, with the vault
+  passphrase; do not run those for them. `securl ssh env` prints the line that points `SSH_AUTH_SOCK` at securl's agent.
 - `securl site list` lists the websites securl can handle. It needs no vault.
 
 **Requests**

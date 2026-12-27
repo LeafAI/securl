@@ -605,6 +605,19 @@ Still open: publishing the static page needs GitHub Pages enabled for the repo (
 Actions, deploying `web/` on each release tag). That is a repo setting for the owner.
 
 
+## SSH keys and the SSH agent
+
+`internal/sshkeys` keeps keys in the vault under `sshkey/<name>`; `internal/sshcli` is the only way to make, import, export,
+change or delete one, in a process of its own after the passphrase was typed at a terminal. `internal/sshagent` serves the
+agent protocol on `ssh.sock`, beside the daemon's socket and with the same directory rules and same-user peer check. It
+answers list and sign; add, remove, lock, unlock and extensions are refused. Any program of the user can reach the socket, so
+nothing on it stands for consent: a signature that needs one is approved on the protected page, which names the key, what the
+data shows the signature is for (an SSH login and its user, or an `ssh-keygen -Y` namespace), and the calling program and
+process id. Both of those last come from the caller's side and describe, they do not authenticate. With the `ask` policy the
+approval joins the shared approval period. Every signature and refusal is audited without the data.
+
+What `ask` does not protect against: until the period ends, any program of the same user can use an approved key.
+
 ## Remembered upstream credentials and daily grants
 
 The encrypted vault stores `credential/<site.Key(base)>` independently of `session/<site.Key(base)>` and
