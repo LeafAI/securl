@@ -10,6 +10,8 @@ const (
 	toolSessionWait     = "session_wait"     // keep waiting for a session that was asked for
 	toolSessionList     = "session_list"     // which sites have a session (never the credentials)
 	toolSessionClose    = "session_close"    // forget a session
+	toolApprovalsStatus = "approvals_status" // when the approvals end and what is approved
+	toolApprovalsEnd    = "approvals_end"    // end every approval now
 	toolRequest         = "request"          // send an HTTP request to a site with the session's credentials; they never reach the agent
 	toolSiteList        = "site_list"        // which sites securl can reach
 	toolDBTargets       = "db_targets"       // the databases the owner has made reachable

@@ -461,6 +461,8 @@ carries a credential. With no arguments (or only `-config`), `securl` is still t
 | `session_wait` | `securl session wait` |
 | `session_list` | `securl session list` |
 | `session_close` | `securl session close` |
+| `approvals_status` | `securl approvals status` |
+| `approvals_end` | `securl approvals end` |
 | `site_list` | `securl site list` |
 | `request` | `securl request` |
 | `db_targets` | `securl db targets` |
@@ -502,6 +504,8 @@ carries a credential. With no arguments (or only `-config`), `securl` is still t
 - `securl session close (--url <url> | --all) [--reason <text>] [--close-id <id>] [--max-block-seconds <n>]` asks the person to
   confirm, and waits for them (see "Closing sessions"). `--url` and `--all` are exclusive. Never use `--all` unless the user asked
   for every session to go.
+- `securl approvals status` says when every approval ends and which sites are approved until then. It needs the vault open.
+- `securl approvals end` ends every approval now, so each site needs a person again. Use it only when the user asked.
 - `securl site list` lists the websites securl can handle. It needs no vault.
 
 **Requests**

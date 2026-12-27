@@ -15,7 +15,7 @@ See README, "From the command line".
 
 ## 0. Conventions
 
-**Tools (21)**
+**Tools (23)**
 
 | Tool | Purpose | Blocks? |
 |---|---|---|
@@ -26,6 +26,8 @@ See README, "From the command line".
 | `session_wait` | keep waiting for a session that is being opened | up to `max_block_seconds` |
 | `site_list` | list supported sites/drivers | no |
 | `session_list` | list sessions (no secrets) | no |
+| `approvals_status` | when the approvals end and which sites are approved | no |
+| `approvals_end` | end every approval now | no |
 | `session_close` | forget session(s), once a person has confirmed on a page | up to `max_block_seconds` |
 | `archery_instances` | list instances/databases the user can use | no |
 | `archery_groups` | list resource groups (and a group's writable instances) | no |
@@ -338,7 +340,16 @@ Input: `{}`. Output: no secrets, ever.
                  "obtained_at":"...","expires_at":"...","last_validated_at":"..." } ] }
 ```
 
-For sessions using enrolled credentials, `authorization_expires_at` gives the grant deadline and `authorization_valid` reports whether the current vault grant still matches the saved session. These fields are omitted for ordinary sessions.
+For sessions using enrolled credentials, `authorization_expires_at` gives the grant deadline and `authorization_valid` reports whether the current vault grant still matches the saved session. A website session without enrolled credentials has both fields too: its login is an approval. Database, Redis, chat and other tool sessions have neither.
+
+## 4a. `approvals_status` and `approvals_end`
+
+Input: `{}`. Every approval ends at one time: the first one starts the period and later ones join it.
+```jsonc
+{ "active": true, "ends_at": "...", "approved": [ "https://gitlab.corp.example" ] }
+```
+`approvals_end` ends the period at once, so that each site needs a person again, and answers with `active: false`. Saved
+sessions and credentials are kept. It asks nobody, because it only takes access away. Call it only when the user asked.
 
 ## 5. `session_close`
 

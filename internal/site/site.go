@@ -74,6 +74,7 @@ type Credentials map[string]string
 // Session is the result handed back to the agent.
 type Session struct {
 	ApprovalDuration time.Duration     `json:"-"`
+	ApprovalPeriod   string            `json:"-"` // the approval period of a session without remembered credentials
 	ApprovalID       string            `json:"-"` // binds the session to an individual grant
 	ApprovalAt       time.Time         `json:"-"` // internal binding to a remembered-credential authorization
 	Cookies          []*http.Cookie    `json:"-"`

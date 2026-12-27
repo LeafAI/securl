@@ -75,6 +75,8 @@ const maxDetail = 900
 
 type Config struct {
 	AuthorizationTTL time.Duration // duration presented for remembered credential consent
+	// Grant, when set, says how long an approval given now would last, which is what is presented instead.
+	Grant func() time.Duration
 	// Purpose, when set, replaces the login wording of every message of this manager.
 	Purpose  *Purpose
 	Keys     keyring.Source
@@ -605,7 +607,7 @@ func (f *Flow) askRound(ctx context.Context, mode string, fields []site.Field, a
 	f.rounds++
 	displaySite := f.Base.Host
 	if managedStep(mode) {
-		displaySite = AuthorizationSite(f.Base, f.m.cfg.AuthorizationTTL, f.CredentialOrigin)
+		displaySite = AuthorizationSite(f.Base, f.m.grant(), f.CredentialOrigin)
 	}
 	round := f.srv.NewRoundAt(web.BoundSite(displaySite), mode, f.rounds, time.Now())
 	f.cur = round
@@ -787,8 +789,8 @@ func (f *Flow) pageIsListening() bool { return f.cur != nil && f.tn != nil }
 
 func message(f *Flow, mode string, n int, link, fpr string, expires time.Time, note string, unlockOn, sealOn bool) string {
 	ttl := 24 * time.Hour
-	if f.m != nil && f.m.cfg.AuthorizationTTL > 0 {
-		ttl = f.m.cfg.AuthorizationTTL
+	if f.m != nil && f.m.grant() > 0 {
+		ttl = f.m.grant()
 	}
 	step := map[string]string{"login": "username & password", "totp": "two-factor code", "custom": "additional information", web.ModeOAuthPaste: "open the address in your own browser, sign in there, and paste back the address it ends on", "shared_approval": "approve this site for " + ttl.String() + " or manage its shared login or site TOTP", "daily_approval": "approve agent access for " + ttl.String() + ", or update or forget credentials", "credential_setup": "sign in; optionally remember credentials and authorize access for " + ttl.String(), "credential_replace": "replace saved credentials and authorize access for " + ttl.String(), "credential_totp": "enter the upstream TOTP setup secret or a one-time code to complete remembered login",
 		web.ModeSetupExtras:   "sign in with the extra field the site asks for; optionally remember credentials and authorize access for " + ttl.String(),
@@ -866,4 +868,12 @@ func HostPort(u string) string {
 		return p.Host
 	}
 	return h
+}
+
+// grant is the duration a person is asked to approve.
+func (m *Manager) grant() time.Duration {
+	if m.cfg.Grant != nil {
+		return m.cfg.Grant()
+	}
+	return m.cfg.AuthorizationTTL
 }

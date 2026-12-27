@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/LeafAI/securl/internal/approval"
 	"github.com/LeafAI/securl/internal/site"
 	"github.com/LeafAI/securl/internal/site/oauthcore"
 	"github.com/LeafAI/securl/internal/totp"
@@ -22,7 +23,7 @@ import (
 
 const (
 	Prefix   = "credential/"
-	Lifetime = 24 * time.Hour
+	Lifetime = approval.Lifetime
 )
 
 var (
@@ -47,6 +48,8 @@ type Record struct {
 	Revision   string            `json:"revision"`
 	ApprovedAt time.Time         `json:"approved_at"`
 	Duration   time.Duration     `json:"duration,omitempty"`
+	Period     string            `json:"period,omitempty"` // the approval period the grant belongs to
+	window     approval.Period   // the period as it was when the record was loaded, never serialized
 }
 
 // Scope identifies the registered web authentication capability, not a driver name
@@ -193,10 +196,11 @@ func Enroll(v *vault.Vault, key string, r Record) error {
 	if err != nil && !errors.Is(err, vault.ErrNoEntry) && !errors.Is(err, ErrRemoved) {
 		return err
 	}
-	return commit(v, key, previous, &r, errors.Is(err, ErrRemoved))
+	return commit(v, key, previous, &r, errors.Is(err, ErrRemoved), 0)
 }
 
-// EnrollApproved commits validated credentials and their initial grant atomically.
+// EnrollApproved commits validated credentials and their initial grant atomically. The grant joins the shared approval
+// period that runs at now, or starts one of the given length: it ends when that period does.
 // A concurrent enrollment, replacement or removal must not be overwritten.
 func EnrollApproved(v *vault.Vault, key string, r Record, previous *Record, removed bool, now time.Time, duration time.Duration) (*Record, error) {
 	r.ApprovedAt = now.UTC()
@@ -210,7 +214,7 @@ func EnrollApproved(v *vault.Vault, key string, r Record, previous *Record, remo
 	if err := r.validate(); err != nil {
 		return nil, err
 	}
-	if err := commit(v, key, previous, &r, removed); err != nil {
+	if err := commit(v, key, previous, &r, removed, duration); err != nil {
 		return nil, err
 	}
 	return &r, nil
@@ -235,7 +239,7 @@ func Revoke(v *vault.Vault, key string) error {
 	if err := next.changeRevision(); err != nil {
 		return err
 	}
-	return commit(v, key, r, &next, false)
+	return commit(v, key, r, &next, false, 0)
 }
 
 // Remove forgets the credential. The non-secret tombstone prevents other processes
@@ -253,7 +257,7 @@ func Remove(v *vault.Vault, key string) error {
 
 // RemoveExpected removes only the record offered for confirmation.
 func RemoveExpected(v *vault.Vault, key string, r *Record) error {
-	return commit(v, key, r, nil, false)
+	return commit(v, key, r, nil, false, 0)
 }
 
 // Deadline preserves the duration granted by the human, even across config changes.
@@ -268,7 +272,7 @@ func Deadline(at time.Time, duration time.Duration) time.Time {
 	return at.Add(duration)
 }
 func (r *Record) Valid(now time.Time) bool {
-	return r.current == r.GrantVersion && r.Duration >= 0 && !r.ApprovedAt.IsZero() && !now.Before(r.ApprovedAt) && now.Before(Deadline(r.ApprovedAt, r.Duration))
+	return r.Period != "" && r.Period == r.window.ID && r.window.Active(now) && r.current == r.GrantVersion && r.Duration >= 0 && !r.ApprovedAt.IsZero() && !now.Before(r.ApprovedAt) && now.Before(Deadline(r.ApprovedAt, r.Duration))
 }
 
 // LoginChallenge recognizes only the driver-defined login fields. Never infer

@@ -319,14 +319,24 @@ session, the page offers two separate, initially unchecked options: **Remember c
 the username and password, and **Remember TOTP (optional)** additionally saves the upstream authenticator's
 Base32 setup secret (not a six-digit code). TOTP storage requires credential storage and explicit separate
 consent. securl saves the credentials
-only after successful upstream authentication; this also starts the first authorization (24 hours by default).
+only after successful upstream authentication; this also approves the site until the shared expiry (see below).
 Leave the option unchecked to use the existing interactive username/password and one-time-code flow.
 
 While the grant is valid, securl reuses valid sessions or silently signs in again, generating the
 upstream TOTP itself only if a seed was explicitly saved. Otherwise a fresh human code is needed when
 the website challenges. Renewal never extends the grant. After the authorized duration even a still-valid cookie
 cannot be used until the human approves again. The grant survives server restarts, but the existing
-vault-unlock rules still apply. Each site has its own grant, even when sites share a password.
+vault-unlock rules still apply. Each site is approved by name, even when sites share a password.
+
+All approvals expire together. The first approval starts a period (24 hours by default,
+`security.credential_authorization_ttl`), everything approved while it runs ends when it ends, and the next approval
+after that starts a new one. A login you type is an approval too, whether or not you save the credentials, so no website
+session is used after the period ends. An approval given late in a period lasts only for what is left of it, which is what
+the page shows. `securl approvals status` says when it ends and which sites are approved, and `securl approvals end` ends
+it at once. Database, Redis, chat and other tool credentials have no approval that expires.
+
+After an upgrade from a version without this, the first unlock ends the period at the earliest time any approval you had
+would have ended: some end sooner, once, and none lasts longer than you agreed to.
 
 Supported drivers include GitLab, Archery, Jenkins, Kibana, KubeSphere, Nightingale, configured generic
 websites and configured OAuth2 websites using GitLab as the identity provider. Password-only sites need no

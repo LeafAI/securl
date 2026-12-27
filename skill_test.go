@@ -66,20 +66,21 @@ func TestEverySecurlCommandInTheSkillExists(t *testing.T) {
 	known := map[string]bool{
 		"config": true, "vault": true, "doctor": true, "page": true, "version": true,
 		// the tools, as commands
-		"session": true, "site": true, "db": true, "archery": true, "telegram": true, "zulip": true, "dingtalk": true, "redis": true, "rocketmq": true, "request": true, "serve": true, "daemon": true, "unlock": true,
+		"session": true, "approvals": true, "site": true, "db": true, "archery": true, "telegram": true, "zulip": true, "dingtalk": true, "redis": true, "rocketmq": true, "request": true, "serve": true, "daemon": true, "unlock": true,
 	}
 	sub := map[string]map[string]bool{
-		"config":   {"init": true, "site": true, "show": true, "get": true, "set": true, "unset": true, "totp": true, "path": true, "db": true, "telegram": true, "zulip": true, "dingtalk": true, "redis": true, "rocketmq": true},
-		"vault":    {"init": true, "status": true, "passwd": true, "migrate": true},
-		"session":  {"open": true, "wait": true, "list": true, "close": true},
-		"telegram": {"targets": true, "send": true, "read": true},
-		"zulip":    {"targets": true, "send": true, "read": true},
-		"redis":    {"targets": true, "query": true, "exec": true},
-		"rocketmq": {"targets": true, "read": true},
-		"site":     {"list": true},
-		"daemon":   {"status": true, "install": true, "uninstall": true},
-		"db":       {"targets": true, "query": true, "exec": true},
-		"archery":  {"instances": true, "groups": true, "query": true, "run-sql": true, "wait": true, "workflow-status": true, "cancel": true},
+		"config":    {"init": true, "site": true, "show": true, "get": true, "set": true, "unset": true, "totp": true, "path": true, "db": true, "telegram": true, "zulip": true, "dingtalk": true, "redis": true, "rocketmq": true},
+		"vault":     {"init": true, "status": true, "passwd": true, "migrate": true},
+		"session":   {"open": true, "wait": true, "list": true, "close": true},
+		"approvals": {"status": true, "end": true},
+		"telegram":  {"targets": true, "send": true, "read": true},
+		"zulip":     {"targets": true, "send": true, "read": true},
+		"redis":     {"targets": true, "query": true, "exec": true},
+		"rocketmq":  {"targets": true, "read": true},
+		"site":      {"list": true},
+		"daemon":    {"status": true, "install": true, "uninstall": true},
+		"db":        {"targets": true, "query": true, "exec": true},
+		"archery":   {"instances": true, "groups": true, "query": true, "run-sql": true, "wait": true, "workflow-status": true, "cancel": true},
 	}
 	siteSub := map[string]bool{"add": true, "custom": true, "oauth": true, "vault": true, "list": true, "remove": true}
 	totpSub := map[string]bool{"init": true, "code": true, "status": true, "on": true, "off": true}

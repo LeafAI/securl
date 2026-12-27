@@ -36,7 +36,7 @@ func (s *Server) enrollmentAllowed(base *url.URL, d site.Driver) bool {
 	if idp != nil && (idp.Scheme != "https" || idp.User != nil || checkHost(s.cfg, idp) != nil) {
 		return false
 	}
-	return len(flow.AuthorizationSite(base, s.cfg.Security.AuthorizationTTL(), idp)) <= web.MaxSiteLen &&
+	return len(flow.AuthorizationSite(base, s.cfg.Security.AuthorizationTTL()-time.Second, idp)) <= web.MaxSiteLen &&
 		(!s.linkViaAgent() || s.cfg.Security.LinkTOTP.Enabled || s.cfg.Security.SealTOTP.Enabled)
 }
 
@@ -56,6 +56,7 @@ type setupAsker struct {
 	consent    bool
 	gotLogin   bool
 	approvedAt time.Time
+	shown      string // the approval period the person was shown, if one was running
 }
 
 // rememberedTOTP requires separate, explicit consent to retain an upstream
@@ -121,6 +122,9 @@ func (a *setupAsker) Ask(ctx context.Context, mode string, fields []site.Field) 
 			a.record.Extras = extraValues
 		}
 		a.approvedAt = time.Now()
+		if outlasted(a.vault, a.shown, a.approvedAt) {
+			return nil, remember.ErrApprovalRequired
+		}
 		if len(seed) > 0 {
 			clear(a.record.Secret)
 			a.record.Secret = seed
@@ -193,6 +197,7 @@ func (d rememberedDriver) setup(ctx context.Context, base *url.URL, ask site.Ask
 		a.record.Secret = append([]byte(nil), old.Secret...)
 	}
 	defer func() { clear(a.record.Secret) }()
+	a.shown = d.s.shownPeriod()
 	sess, err := remember.Run(ctx, d.Driver, base, a, hc)
 	if err != nil {
 		return nil, err
@@ -271,6 +276,7 @@ func (d rememberedDriver) Login(ctx context.Context, base *url.URL, ask site.Ask
 		return nil, remember.ErrBindingChanged
 	}
 	previous := r
+	shown := d.s.shownPeriod()
 	approved := r.Valid(time.Now()) && !d.manage
 	if !approved {
 		if ask == nil {
@@ -324,6 +330,9 @@ func (d rememberedDriver) Login(ctx context.Context, base *url.URL, ask site.Ask
 		client = d.s.grantClient(hc, base, r.Revision)
 	}
 	approvedAt := time.Now()
+	if !approved && outlasted(d.s.vault, shown, approvedAt) {
+		return nil, remember.ErrApprovalRequired
+	}
 	var human site.Asker
 	if ask != nil && d.s.enrollmentAllowed(base, d.Driver) {
 		human = ask
