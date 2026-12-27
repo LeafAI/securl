@@ -6,7 +6,8 @@
 # Needs macOS: pkgbuild, productbuild and lipo are Apple's, and exist nowhere else.
 #
 # What the package is:
-#   - one universal binary (lipo of the two), installed as /usr/local/bin/securl. /usr/local/bin is on the default PATH of every
+#   - one universal binary (lipo of the two), or one of a single architecture when "-" is given for the other, installed as
+#     /usr/local/bin/securl. /usr/local/bin is on the default PATH of every
 #     Mac, so nothing has to be added to a profile;
 #   - rooted at /usr/local/bin with the one file in it, so the package owns that file and no directory above it: on a Mac with
 #     Homebrew, /usr/local/bin belongs to the user, and a package that listed it could take it away from them;
@@ -28,9 +29,10 @@
 # it and has no such variable in it: a script that runs as root must not take the choice of account, or of program, from an
 # environment.
 #
-# It is not signed: that needs a Developer ID Installer certificate, which is the publisher's, not something a script can
-# make up. Without it the first double-click is stopped by Gatekeeper (right-click, Open). The signature of SHA256SUMS
-# (scripts/sign-release.sh) shows who published the file; it is not something macOS looks at.
+# It is signed when SECURL_SIGN_IDENTITY and SECURL_SIGN_KEYCHAIN name a certificate (scripts/macos-signing-keychain.sh): the
+# binary, as com.leafai.securl, and the package. The project's certificate is self-signed, not a Developer ID, so the first
+# double-click is still stopped by Gatekeeper (right-click, Open). The signature of SHA256SUMS (scripts/sign-release.sh)
+# shows who published the file; it is not something macOS looks at.
 set -euo pipefail
 
 usage="usage: macos-pkg.sh [--test-hooks] <version> <arm64-binary> <amd64-binary> <output.pkg>"
@@ -44,9 +46,10 @@ out="${4:?$usage}"
 die() { echo "macos-pkg.sh: $*" >&2; exit 1; }
 [[ "$version" =~ ^nightly-[0-9]{8}-[0-9a-f]{7,40}$ ]] || die "bad version '$version': it is nightly-<date>-<commit>, as release.sh names a build"
 for t in pkgbuild productbuild lipo pkgutil; do command -v "$t" >/dev/null 2>&1 || die "$t is required (this script runs on macOS)"; done
-[ -f "$arm" ] || die "$arm is not a file"
-[ -f "$amd" ] || die "$amd is not a file"
-[ "$(cd "$(dirname "$arm")" && pwd)/$(basename "$arm")" != "$(cd "$(dirname "$amd")" && pwd)/$(basename "$amd")" ] || die "the two binaries are the same file"
+[ "$arm" != - ] || [ "$amd" != - ] || die "at least one binary is required"
+[ "$arm" = - ] || [ -f "$arm" ] || die "$arm is not a file"
+[ "$amd" = - ] || [ -f "$amd" ] || die "$amd is not a file"
+[ "$arm" = - ] || [ "$amd" = - ] || [ "$(cd "$(dirname "$arm")" && pwd)/$(basename "$arm")" != "$(cd "$(dirname "$amd")" && pwd)/$(basename "$amd")" ] || die "the two binaries are the same file"
 # An existing output is replaced only if it is an earlier package of this script: never one of the inputs, and never a file that is
 # not a package (a mistyped argument must not overwrite a binary or a document).
 if [ -e "$out" ]; then
@@ -63,14 +66,14 @@ if [ -e "$out" ]; then
     echo "$(cd "$(dirname "$p")" && pwd -P)/$(basename "$p")"
   }
   same() { [ "$(real "$1")" = "$(real "$2")" ]; }
-  if same "$out" "$arm" || same "$out" "$amd"; then die "the output is one of the inputs: $out"; fi
+  if { [ "$arm" != - ] && same "$out" "$arm"; } || { [ "$amd" != - ] && same "$out" "$amd"; }; then die "the output is one of the inputs: $out"; fi
   case "$(head -c 4 "$out" 2>/dev/null)" in xar!) ;; *) die "$out exists and is not an installer package: it is not overwritten" ;; esac
 fi
 outdir="$(dirname "$out")"
 mkdir -p "$outdir" 2>/dev/null || die "cannot make $outdir"
 [ -d "$outdir" ] || die "$outdir is not a directory"
-case "$(lipo -archs "$arm" 2>/dev/null)" in arm64) ;; *) die "$arm is not an arm64 binary" ;; esac
-case "$(lipo -archs "$amd" 2>/dev/null)" in x86_64) ;; *) die "$amd is not an x86_64 binary" ;; esac
+[ "$arm" = - ] || case "$(lipo -archs "$arm" 2>/dev/null)" in arm64) ;; *) die "$arm is not an arm64 binary" ;; esac
+[ "$amd" = - ] || case "$(lipo -archs "$amd" 2>/dev/null)" in x86_64) ;; *) die "$amd is not an x86_64 binary" ;; esac
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/securl-pkg.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
@@ -78,7 +81,15 @@ root="$work/root"
 scripts="$work/scripts"
 mkdir -p "$root" "$scripts"
 
-lipo -create -output "$root/securl" "$arm" "$amd"
+inputs=()
+[ "$arm" = - ] || inputs+=("$arm")
+[ "$amd" = - ] || inputs+=("$amd")
+lipo -create "${inputs[@]}" -output "$root/securl"
+if [ -n "${SECURL_SIGN_IDENTITY:-}" ]; then
+  codesign --force --timestamp=none --keychain "${SECURL_SIGN_KEYCHAIN:?}" --sign "$SECURL_SIGN_IDENTITY" \
+    --identifier com.leafai.securl "$root/securl"
+  codesign --verify --strict "$root/securl" || die "the signature of the binary does not verify"
+fi
 chmod 755 "$root/securl"
 # The payload records the time of each file, so two builds of the same binaries a second apart would differ. A fixed time, the one
 # release.sh gives the files of its archives, makes the same inputs give the same payload.
@@ -183,12 +194,15 @@ component="$work/securl-component.pkg"
 COPYFILE_DISABLE=1 pkgbuild --root "$root" --identifier com.leafai.securl --version "$pkgversion" \
   --install-location /usr/local/bin --scripts "$scripts" --ownership recommended "$component" >/dev/null
 
+hosts=""
+[ "$arm" = - ] || hosts="arm64"
+[ "$amd" = - ] || hosts="${hosts:+$hosts,}x86_64"
 cat > "$work/Distribution" <<DIST
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">
   <title>securl ${version}</title>
   <domains enable_localSystem="true" enable_currentUserHome="false" enable_anywhere="false"/>
-  <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+  <options customize="never" require-scripts="false" hostArchitectures="${hosts}"/>
   <pkg-ref id="com.leafai.securl"/>
   <choices-outline><line choice="default"><line choice="com.leafai.securl"/></line></choices-outline>
   <choice id="default"/>
@@ -200,5 +214,10 @@ DIST
 rm -f "$out"
 productbuild --distribution "$work/Distribution" --package-path "$work" "$out" >/dev/null
 [ -s "$out" ] || die "no package was written"
-pkgutil --check-signature "$out" >/dev/null 2>&1 || true
-echo "built $out (universal, installs /usr/local/bin/securl, signed: no)"
+signed=no
+if [ -n "${SECURL_SIGN_IDENTITY:-}" ]; then
+  productsign --timestamp=none --keychain "$SECURL_SIGN_KEYCHAIN" --sign "$SECURL_SIGN_IDENTITY" "$out" "$work/signed.pkg" >/dev/null
+  mv -f "$work/signed.pkg" "$out"
+  signed=yes
+fi
+echo "built $out ($hosts, installs /usr/local/bin/securl, signed: $signed)"

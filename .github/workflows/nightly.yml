@@ -17,6 +17,7 @@ on:
       - "scripts/publish-nightly.sh"
       - "scripts/sign-release.sh"
       - "scripts/macos-pkg.sh"
+      - "scripts/macos-signing-*.sh"
       - "scripts/add-to-sums.sh"
       - "keys/**"
   workflow_dispatch:
@@ -105,12 +106,14 @@ jobs:
 
   # The macOS installer package needs Apple's tools (pkgbuild, productbuild, lipo), which exist on a Mac only, so it is made here from
   # the two darwin binaries that `build` made, not by building again. It is added to SHA256SUMS before `sign` runs, which is the
-  # point: a package that is not in the signed list would be published next to a signature that says nothing about it. This job has
-  # no secret and no token to write with, and runs for the same builds as `sign` (a master schedule or manual run).
+  # point: a package that is not in the signed list would be published next to a signature that says nothing about it. This job reads
+  # the macOS code-signing certificate, from an environment of its own that only `master` may use; it has no token to write with and
+  # cannot read the release key. It runs for the same builds as `sign` (a master schedule or manual run).
   macos:
     if: needs.build.outputs.publish == 'true'
     needs: build
     runs-on: macos-latest
+    environment: macos-signing
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -129,6 +132,12 @@ jobs:
           mkdir -p ../darwin
           tar -xzf "securl_${VERSION}_darwin_arm64.tar.gz" -C ../darwin
           tar -xzf "securl_${VERSION}_darwin_amd64.tar.gz" -C ../darwin
+      - name: Import the signing certificate
+        env:
+          MACOS_CODESIGN_CERT_P12: ${{ secrets.MACOS_CODESIGN_CERT_P12 }}
+          MACOS_CODESIGN_CERT_PASSWORD: ${{ secrets.MACOS_CODESIGN_CERT_PASSWORD }}
+          MACOS_CODESIGN_IDENTITY: ${{ secrets.MACOS_CODESIGN_IDENTITY }}
+        run: scripts/macos-signing-keychain.sh
       - name: Make the package
         env:
           VERSION: ${{ needs.build.outputs.version }}
@@ -151,7 +160,9 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           pkgutil --payload-files "dist/securl_${VERSION}_macos.pkg" | grep -x './securl'
+          pkgutil --check-signature "dist/securl_${VERSION}_macos.pkg" | grep -F "$SECURL_SIGN_IDENTITY"
           pkgutil --expand-full "dist/securl_${VERSION}_macos.pkg" /tmp/pkg-x
+          codesign --verify --strict /tmp/pkg-x/securl-component.pkg/Payload/securl
           lipo -archs /tmp/pkg-x/securl-component.pkg/Payload/securl
       - uses: actions/upload-artifact@v4
         with:

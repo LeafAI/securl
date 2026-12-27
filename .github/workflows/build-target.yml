@@ -1,0 +1,105 @@
+name: Build one target
+run-name: Build ${{ inputs.target || 'darwin/arm64' }}
+
+# Builds securl for one platform, with the same scripts as nightly, and keeps the files as an artifact of the run.
+# Nothing is published. For macOS it makes the installer package too, signed when run on master.
+#
+# A pull request that changes how it builds or signs runs it for darwin/arm64 with a certificate made for that run, so
+# that signing is exercised without the project's key.
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Platform to build for
+        type: choice
+        required: true
+        default: darwin/arm64
+        options:
+          - darwin/arm64
+          - darwin/amd64
+          - linux/amd64
+          - linux/arm64
+          - windows/amd64
+          - windows/arm64
+  pull_request:
+    paths:
+      - ".github/workflows/build-target.yml"
+      - "scripts/release.sh"
+      - "scripts/macos-pkg.sh"
+      - "scripts/macos-signing-*.sh"
+      - "keys/**"
+
+permissions:
+  contents: read
+
+env:
+  TARGET: ${{ inputs.target || 'darwin/arm64' }}
+
+jobs:
+  build:
+    runs-on: ${{ startsWith(inputs.target || 'darwin/arm64', 'darwin/') && 'macos-15' || 'ubuntu-latest' }}
+    # Only a manual build of master may read the macOS signing key.
+    environment: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && startsWith(inputs.target, 'darwin/') && 'macos-signing' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build and checksum
+        run: |
+          version="nightly-$(date -u +%Y%m%d)-${GITHUB_SHA:0:7}"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          RELEASE_TARGET="$TARGET" scripts/release.sh dist "$version"
+      - name: Make a certificate for this run only
+        if: github.event_name == 'pull_request'
+        run: |
+          P12_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$P12_PASSWORD"
+          name="securl throwaway signing"
+          P12_PASSWORD="$P12_PASSWORD" scripts/macos-signing-cert.sh "$name" 2 "$RUNNER_TEMP/throwaway"
+          {
+            echo "MACOS_CODESIGN_CERT_P12=$(base64 < "$RUNNER_TEMP/throwaway/signing.p12" | tr -d '\n')"
+            echo "MACOS_CODESIGN_CERT_PASSWORD=$P12_PASSWORD"
+            echo "MACOS_CODESIGN_IDENTITY=$name"
+          } >> "$GITHUB_ENV"
+      - name: Import the project's certificate
+        if: startsWith(env.TARGET, 'darwin/') && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
+        env:
+          MACOS_CODESIGN_CERT_P12: ${{ secrets.MACOS_CODESIGN_CERT_P12 }}
+          MACOS_CODESIGN_CERT_PASSWORD: ${{ secrets.MACOS_CODESIGN_CERT_PASSWORD }}
+          MACOS_CODESIGN_IDENTITY: ${{ secrets.MACOS_CODESIGN_IDENTITY }}
+        run: scripts/macos-signing-keychain.sh
+      - name: Import the certificate of this run
+        if: startsWith(env.TARGET, 'darwin/') && github.event_name == 'pull_request'
+        run: scripts/macos-signing-keychain.sh
+      - name: Make the macOS package
+        if: startsWith(env.TARGET, 'darwin/')
+        run: |
+          arch="${TARGET#darwin/}"
+          mkdir -p darwin
+          tar -xzf "dist/securl_${VERSION}_darwin_${arch}.tar.gz" -C darwin
+          bin="darwin/securl_${VERSION}_darwin_${arch}/securl"
+          pkg="dist/securl_${VERSION}_macos_${arch}.pkg"
+          if [ "$arch" = arm64 ]; then
+            scripts/macos-pkg.sh "$VERSION" "$bin" - "$pkg"
+          else
+            scripts/macos-pkg.sh "$VERSION" - "$bin" "$pkg"
+          fi
+          (cd dist && shasum -a 256 "$(basename "$pkg")" >> SHA256SUMS && shasum -a 1 "$(basename "$pkg")" >> SHA1SUMS)
+      - name: Check the signatures
+        if: startsWith(env.TARGET, 'darwin/')
+        run: |
+          if [ -z "${SECURL_SIGN_IDENTITY:-}" ]; then
+            echo "::warning::not signed: only a manual build of master uses the project's certificate"
+            exit 0
+          fi
+          pkg="$(ls dist/*.pkg)"
+          pkgutil --check-signature "$pkg" | grep -F "$SECURL_SIGN_IDENTITY"
+          pkgutil --expand-full "$pkg" "$RUNNER_TEMP/expanded"
+          codesign --verify --strict "$RUNNER_TEMP/expanded/securl-component.pkg/Payload/securl"
+          codesign -dvv "$RUNNER_TEMP/expanded/securl-component.pkg/Payload/securl" 2>&1 | grep -E '^(Identifier|Authority)='
+      - uses: actions/upload-artifact@v4
+        with:
+          name: securl-${{ github.event_name == 'pull_request' && 'throwaway-signed-' || '' }}build
+          path: dist/
+          if-no-files-found: error
