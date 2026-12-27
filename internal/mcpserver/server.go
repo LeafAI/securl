@@ -369,6 +369,12 @@ func (s *Server) register(m *mcp.Server) error {
 			return addTool(m, s.observe, spec[SessionsOutput]{toolSessionList, "List sessions", "List the sites that have a session (never the credentials).", ro}, s.sessions)
 		},
 		func() error {
+			return addTool(m, s.observe, spec[ApprovalsOutput]{toolApprovalsStatus, "Show the approvals", "When the current approval period ends and which sites are approved until then. Every approval ends at that one time.", ro}, s.approvalsStatus)
+		},
+		func() error {
+			return addTool(m, s.observe, spec[ApprovalsOutput]{toolApprovalsEnd, "End all approvals", "End every approval now, so that each site needs a person again. Saved sessions and credentials are kept. Use it only when the user asked for it.", &mcp.ToolAnnotations{DestructiveHint: &destructive}}, s.approvalsEnd)
+		},
+		func() error {
 			return addTool(m, s.observe, spec[LogoutOutput]{toolSessionClose, "Close a session", "Ask the user to close the saved session for a URL (or all of them). Nothing is closed until the person has typed " + closeWord + " on a page opened from a protected link that names what goes: a database account is a password they typed and cannot be recovered. Returns pending until then; call again with the close_id (and the same url or all). A rejection closes nothing. Does nothing and asks nobody when there is no saved session to close. Cancelling a login that is still being opened needs no confirmation.", &mcp.ToolAnnotations{DestructiveHint: &destructive}}, s.logout)
 		},
 		func() error {

@@ -625,7 +625,14 @@ one the page or the server uses, always secret, no image). Everything else about
 refuses a field list in the link, so a link cannot add an input to it. The record's binding includes the names of the extras, so a
 driver that later asks for other fields cannot use an old record, and a record saved before it asked for a salt is never used with the
 salt left out or sent empty: the person is asked again. A value is never written to an answer, an error, the audit log or a message.
-Its fixed lifetime (security.credential_authorization_ttl, default 24h) is not extended by upstream login, probing, cookie rotation or requests. The duration displayed in the consent page is bound into the existing sealed round. Configuration changes affect subsequent grants only.
+Every grant belongs to one approval period (`internal/approval`, vault entry `approval/period`), joined in the same transaction
+that writes the grant, so two processes cannot start two. The period starts with the first approval, lasts
+`security.credential_authorization_ttl` (default 24h) and is not extended by anything; a grant is valid only while its
+period is the current one. A website session without remembered credentials carries the period it was typed in and is
+refused outside it. The duration displayed in the consent page is what is left of the period, bound into the sealed round;
+an answer that arrives after that period ended is refused instead of starting a new one. Ending the approvals
+(`approvals_end`) needs no confirmation because it only removes access. Approvals made before the period existed are
+moved into one at the first unlock (`session.Migrate`), ending at the earliest of their ends.
 
 A shared site stores a reference to `shared-login/<name>` and the version of the pair it approved.
 The encrypted shared entry holds one username, password, version and member count. Driver binding, extras,

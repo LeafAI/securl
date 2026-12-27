@@ -42,7 +42,7 @@ func (s *Server) archeryClient(ctx context.Context, req *mcp.CallToolRequest, u 
 	if !ok {
 		return nil, nil, errf("internal", true, "session vanished right after login; retry")
 	}
-	return &archery.Client{Base: base, Sess: e.Session, HC: s.grantClient(s.hc, base, e.Session.ApprovalID)}, nil, nil
+	return &archery.Client{Base: base, Sess: e.Session, HC: s.sessionClient(s.hc, base, e.Session)}, nil, nil
 }
 
 func archeryErr(err error) *ToolError {

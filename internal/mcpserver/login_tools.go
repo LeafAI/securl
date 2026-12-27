@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/LeafAI/securl/internal/approval"
 	"net/url"
 	"path"
 	"strings"
@@ -165,7 +166,7 @@ func (s *Server) ensureLoginMode(ctx context.Context, req *mcp.CallToolRequest, 
 		if detail != "" {
 			detail += " "
 		}
-		detail += "For this exact site, sign in and optionally remember credentials, or authorize stored credentials for " + s.cfg.Security.AuthorizationTTL().String() + ". " + site.Key(base)
+		detail += "For this exact site, sign in and optionally remember credentials, or authorize stored credentials for " + s.grantLeft().String() + ". " + site.Key(base)
 		if _, idp, _ := remember.Scope(d); idp != nil {
 			detail += ". Credentials belong to the configured identity provider " + site.Key(idp) + ". The authorization applies only to this destination."
 		}
@@ -380,9 +381,13 @@ func (s *Server) sessions(_ context.Context, _ *mcp.CallToolRequest, _ Empty) (a
 		var approvalExpiry string
 		var approvalValid *bool
 		if !e.Session.ApprovalAt.IsZero() {
-			approvalExpiry = fmtTime(remember.Deadline(e.Session.ApprovalAt, e.Session.ApprovalDuration))
-			r, err := remember.Load(s.vault, e.Base)
-			valid := err == nil && r.Valid(time.Now()) && r.Revision == e.Session.ApprovalID && r.Matches(e.Driver)
+			ends := remember.Deadline(e.Session.ApprovalAt, e.Session.ApprovalDuration)
+			// Ending the approvals early moves the period's end before the one the session was given.
+			if p, err := approval.Load(s.vault); err == nil && !p.Ended.IsZero() && p.End.Before(ends) {
+				ends = p.End
+			}
+			approvalExpiry = fmtTime(ends)
+			valid := c.cache.Authorized(&e) == nil
 			approvalValid = &valid
 		}
 		out.Sessions = append(out.Sessions, SessionInfo{AuthorizationExpiresAt: approvalExpiry, AuthorizationValid: approvalValid, Site: e.Site, BaseURL: e.Base, Auth: auth,

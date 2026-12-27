@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/LeafAI/securl/internal/approval"
 	"github.com/LeafAI/securl/internal/remember"
 	"github.com/LeafAI/securl/internal/site"
 	"github.com/LeafAI/securl/internal/vault"
@@ -29,6 +30,8 @@ type Cache struct {
 	mu    sync.Mutex
 	m     map[string]*Entry
 	store *Store
+	// Lifetime is the length of an approval period that a login starts (zero: the default).
+	Lifetime time.Duration
 	// Log receives persistence problems (never secrets).
 	Log func(format string, args ...any)
 	// OnDrop, when set, is told every time the cache itself ends a session, and why (one of the Drop* values). An explicit
@@ -79,6 +82,7 @@ func (c *Cache) Put(u *url.URL, d site.Driver, s *site.Session) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := time.Now()
+	c.approve(Key(u), d, s, now)
 	e := &Entry{Site: d.Name(), Base: Key(u), Driver: d, Session: s, ObtainedAt: now, ValidatedAt: now}
 	c.m[e.Base] = e
 	c.persist(func(m map[string]record) { m[e.Base] = toRecord(e) })
@@ -136,14 +140,46 @@ func (c *Cache) Lookup(ctx context.Context, u *url.URL, hc *http.Client, fresh t
 	return e, nil
 }
 
+// approve records the login a person typed for a website whose credentials are not remembered: it is an approval, and
+// joins the shared period. A session that could not be recorded is not usable.
+func (c *Cache) approve(key string, d site.Driver, s *site.Session, now time.Time) {
+	if c.store == nil || s.ApprovalID != "" || !website(key) || !d.NeedsLogin() || c.store.v.State() != vault.Unlocked {
+		return
+	}
+	p, err := approval.JoinVault(c.store.v, now, c.Lifetime)
+	if err != nil {
+		c.logf("approval: %v", err)
+		return
+	}
+	s.ApprovalPeriod, s.ApprovalAt, s.ApprovalDuration = p.ID, now.UTC(), p.End.Sub(now)
+}
+
+// Authorized says whether an entry may be used now: ErrExpired when its approval has ended.
+func (c *Cache) Authorized(e *Entry) error { return c.authorized(e.Base, e) }
+
+// approved is the check for a session without remembered credentials.
+func (c *Cache) approved(key string, e *Entry) error {
+	if !website(key) || !e.Driver.NeedsLogin() || c.store.v.State() != vault.Unlocked {
+		return nil
+	}
+	p, err := approval.Load(c.store.v)
+	if err != nil || !p.Active(time.Now()) || e.Session.ApprovalPeriod != p.ID {
+		return ErrExpired
+	}
+	return nil
+}
+
 // authorized binds cookies to the current persisted authorization, including across daemon processes.
 func (c *Cache) authorized(key string, e *Entry) error {
 	if c.store == nil || (!remember.Supports(e.Driver) && e.Session.ApprovalID == "" && c.store.v.State() != vault.Unlocked) {
 		return nil
 	}
+	if !remember.Supports(e.Driver) && e.Session.ApprovalID == "" {
+		return c.approved(key, e)
+	}
 	r, err := remember.Load(c.store.v, key)
 	if errors.Is(err, vault.ErrNoEntry) && e.Session.ApprovalID == "" {
-		return nil
+		return c.approved(key, e)
 	}
 	if err != nil || !r.Valid(time.Now()) || !r.Matches(e.Driver) || r.Site != e.Site || r.Revision != e.Session.ApprovalID || !r.ApprovedAt.Equal(e.Session.ApprovalAt) || r.Duration != e.Session.ApprovalDuration {
 		return ErrExpired
@@ -233,7 +269,10 @@ func (c *Cache) Update(u *url.URL, s *site.Session) bool {
 		c.mu.Unlock()
 		return false
 	}
-	ne.Session = s
+	// Only the credentials change: the approval stays the one the session was given.
+	next := *s
+	next.ApprovalPeriod, next.ApprovalAt, next.ApprovalDuration = old.Session.ApprovalPeriod, old.Session.ApprovalAt, old.Session.ApprovalDuration
+	ne.Session = &next
 	c.m[k] = &ne
 	c.mu.Unlock()
 	c.persist(func(m map[string]record) { m[ne.Base] = toRecord(&ne) })

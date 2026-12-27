@@ -100,9 +100,16 @@ func TestConfiguredGrantDuration(t *testing.T) {
 	if err != nil || r.Duration != ttl {
 		t.Fatal("duration did not persist", err)
 	}
-	renewed, err := Approve(v, key, r, now, 8*time.Hour)
-	if err != nil || !renewed.Valid(now.Add(7*time.Hour)) || renewed.Valid(now.Add(8*time.Hour)) {
-		t.Fatal("new grant did not use new duration", err)
+	// An approval given while the period runs ends with it, whatever length is configured by then.
+	joined, err := Approve(v, key, r, now.Add(time.Hour), 8*time.Hour)
+	if err != nil || !joined.Valid(now.Add(ttl-time.Nanosecond)) || joined.Valid(now.Add(ttl)) {
+		t.Fatal("a later approval moved the end of the period", err)
+	}
+	// The first approval after it starts a new period, of the length configured then.
+	later := now.Add(ttl)
+	renewed, err := Approve(v, key, joined, later, 8*time.Hour)
+	if err != nil || !renewed.window.Active(later.Add(7*time.Hour)) || renewed.window.Active(later.Add(8*time.Hour)) {
+		t.Fatal("the new period did not use the new duration", err)
 	}
 	if _, err = EnrollApproved(v, key, *r, r, false, now, ttl); err == nil {
 		t.Fatal("stale replacement succeeded")

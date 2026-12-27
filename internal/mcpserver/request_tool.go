@@ -61,7 +61,7 @@ func (s *Server) request(ctx context.Context, _ *mcp.CallToolRequest, in Request
 	if g, ok := driver.(site.RequestGuard); ok {
 		guard = g.GuardRequest
 	}
-	px := &proxy.Proxy{HC: s.grantClient(s.hc, base, sess.ApprovalID), MaxResponseBytes: in.MaxResponseBytes}
+	px := &proxy.Proxy{HC: s.sessionClient(s.hc, base, sess), MaxResponseBytes: in.MaxResponseBytes}
 	send := px.Do
 	var handshake []*http.Cookie
 	if isWS {

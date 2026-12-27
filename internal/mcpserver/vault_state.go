@@ -8,6 +8,7 @@ import (
 	"github.com/LeafAI/securl/internal/site"
 	"github.com/LeafAI/securl/internal/site/archery"
 	"github.com/LeafAI/securl/internal/vault"
+	"time"
 )
 
 // openCore builds everything that handles a secret. It needs the vault open, because the TOTP secrets and the stored
@@ -18,6 +19,10 @@ func (s *Server) openCore() error {
 	defer s.mu.Unlock()
 	if s.core != nil {
 		return nil
+	}
+	// Approvals made before they shared one period are brought into one, once.
+	if err := session.Migrate(s.vault, s.cfg.Security.AuthorizationTTL(), time.Now()); err != nil {
+		return err
 	}
 	linkSrc, sealSrc, err := s.cfg.Security.Sources(s.vault)
 	if err != nil {
@@ -59,6 +64,7 @@ func (s *Server) openCore() error {
 	}
 	c.cache = session.NewPersistent(session.NewStore(s.vault))
 	c.cache.Log = s.log
+	c.cache.Lifetime = s.cfg.Security.AuthorizationTTL()
 	// A session the cache drops on its own (it expired, or the site refused it) is a decision the person did not make and
 	// would not otherwise hear of: the next call just finds no session. So it is written down, with the reason. Never the
 	// account: the key is a site or a database target name.
@@ -67,6 +73,7 @@ func (s *Server) openCore() error {
 	}
 	c.mgr = flow.NewManager(flow.Config{
 		AuthorizationTTL: s.cfg.Security.AuthorizationTTL(),
+		Grant:            s.grantLeft,
 		Keys:             c.keys,
 		Notifier:         s.links, Origin: s.origin, LinkViaAgent: s.linkViaAgent(), Tunnels: s.tunnels, PageURL: s.cfg.Web.PageURL, TTL: s.cfg.Web.TTL, Log: s.log,
 		Admit: s.admit, OnRound: s.onRound, OnTunnel: s.onTunnel, Unlock: unlock, Seal: sealing,

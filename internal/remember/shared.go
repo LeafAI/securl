@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"time"
 
+	"github.com/LeafAI/securl/internal/approval"
 	"github.com/LeafAI/securl/internal/vault"
 )
 
@@ -67,6 +69,7 @@ func Load(v *vault.Vault, key string) (*Record, error) {
 	var r Record
 	err := v.Transaction(func(get func(string) []byte) (map[string][]byte, error) {
 		b := get(Prefix + key)
+		r.window = approval.Decode(get(approval.Key))
 		if b == nil {
 			return nil, vault.ErrNoEntry
 		}
@@ -105,7 +108,8 @@ func (r Record) encode() ([]byte, error) {
 
 // commit checks both the offered site record and the login used upstream.
 // All changes, including last-member deletion, reach disk in one vault write.
-func commit(v *vault.Vault, key string, old, next *Record, removed bool) error {
+// A grant that is not zero is a new approval: it joins the approval period in the same write, and ends with it.
+func commit(v *vault.Vault, key string, old, next *Record, removed bool, grant time.Duration) error {
 	return v.Transaction(func(get func(string) []byte) (map[string][]byte, error) {
 		raw := get(Prefix + key)
 		switch {
@@ -126,6 +130,13 @@ func commit(v *vault.Vault, key string, old, next *Record, removed bool) error {
 			return nil, vault.ErrExists
 		}
 		changes := map[string][]byte{}
+		if grant > 0 {
+			p, err := approval.Join(get, changes, next.ApprovedAt, grant)
+			if err != nil {
+				return nil, err
+			}
+			next.Period, next.Duration, next.window = p.ID, p.End.Sub(next.ApprovedAt), p
+		}
 		if err := updateShared(get, changes, old, next); err != nil {
 			return changes, err
 		}
