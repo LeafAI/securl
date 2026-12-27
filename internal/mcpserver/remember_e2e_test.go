@@ -214,7 +214,8 @@ func TestRememberedArcheryDailyApproval(t *testing.T) {
 		t.Fatal("replacement failed", out)
 	}
 	updated, err := remember.Load(v, upstream.URL)
-	if err != nil || updated.Revision == rec.Revision || updated.Duration != 6*time.Hour || !bytes.Equal(updated.Secret, seed) || !otpSeen.Load() {
+	// The new grant ends when the approval period does, not six hours after the replacement.
+	if err != nil || updated.Revision == rec.Revision || !updated.ApprovedAt.Add(updated.Duration).Equal(before.ApprovedAt.Add(before.Duration)) || !bytes.Equal(updated.Secret, seed) || !otpSeen.Load() {
 		t.Fatal("replacement did not create a new grant", err)
 	}
 	out, bad = e.call(t, "session_open", manage)

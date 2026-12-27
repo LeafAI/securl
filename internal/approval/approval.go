@@ -81,9 +81,9 @@ func Join(get func(string) []byte, changes map[string][]byte, t time.Time, lifet
 		lifetime = Lifetime
 	}
 	if p.Active(t) {
-		// An approval that had run out before this period began is not part of it, and does not replace it: it is given a
-		// period of its own that is stored nowhere, so it approves nothing.
-		if !t.Add(lifetime).After(p.Start) {
+		// An approval that has run out by now is not brought back by a period that is running, and does not replace it: it
+		// is given a period of its own that is stored nowhere, so it approves nothing.
+		if !t.Add(lifetime).After(time.Now()) {
 			return Start(t, lifetime)
 		}
 		return p, nil
