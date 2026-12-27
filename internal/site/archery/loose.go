@@ -3,6 +3,8 @@ package archery
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
+	"errors"
 	"math"
 	"reflect"
 	"strconv"
@@ -14,7 +16,37 @@ import (
 // nobody understands is reported and not turned into a zero that reads as "nothing wrong".
 type looseInt int
 
-func (n *looseInt) UnmarshalJSON(b []byte) error {
+// The two readers are UnmarshalJSONFrom rather than UnmarshalJSON because encoding/json (Go 1.27) no longer adds the field's
+// name to an error a reader returns, and only the decoder knows where it is.
+func (n *looseInt) UnmarshalJSONFrom(d *jsontext.Decoder) error { return readLoose(d, n.parse) }
+
+func (s *looseString) UnmarshalJSONFrom(d *jsontext.Decoder) error { return readLoose(d, s.parse) }
+
+func readLoose(d *jsontext.Decoder, parse func([]byte) error) error {
+	b, err := d.ReadValue()
+	if err != nil {
+		return err
+	}
+	err = parse(b)
+	var ute *json.UnmarshalTypeError
+	if errors.As(err, &ute) && ute.Field == "" {
+		ute.Field = fieldNames(string(d.StackPointer()), "/")
+	}
+	return err
+}
+
+// fieldNames joins the names of a path with dots and leaves out the list positions: "rows.errlevel", whichever row it was.
+func fieldNames(path, sep string) string {
+	var names []string
+	for _, p := range strings.Split(path, sep) {
+		if p != "" && strings.Trim(p, "0123456789") != "" {
+			names = append(names, p)
+		}
+	}
+	return strings.Join(names, ".")
+}
+
+func (n *looseInt) parse(b []byte) error {
 	b = bytes.TrimSpace(b)
 	if len(b) == 0 || string(b) == "null" {
 		*n = 0
@@ -46,7 +78,7 @@ func (n *looseInt) UnmarshalJSON(b []byte) error {
 // An object, an array or a boolean is an error.
 type looseString string
 
-func (s *looseString) UnmarshalJSON(b []byte) error {
+func (s *looseString) parse(b []byte) error {
 	b = bytes.TrimSpace(b)
 	switch {
 	case len(b) == 0 || string(b) == "null":

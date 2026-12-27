@@ -18,7 +18,7 @@ func describeUnreadable(raw string, err error) string {
 	}
 	var ute *json.UnmarshalTypeError
 	if errors.As(err, &ute) {
-		field := strings.TrimPrefix(ute.Field, ".")
+		field := fieldNames(ute.Field, ".")
 		if field == "" {
 			field = "(top level)"
 		}

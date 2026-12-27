@@ -20,7 +20,7 @@ You need an outbound `ssh` client (tunnels use it). Then pick the way that fits 
 - **No Go, or Go older than 1.21: download the nightly build** (a prebuilt binary, section 1a). Most machines that only
   use securl are in this group.
 - **Go 1.21 or newer, for a developer who already builds Go programs: `go install` directly** (section 1b). securl needs
-  Go 1.26.9; Go downloads that toolchain by itself, unless `GOTOOLCHAIN=local` is set.
+  Go 1.27.5; Go downloads that toolchain by itself, unless `GOTOOLCHAIN=local` is set.
 
 ### 1a. No Go toolchain: the nightly build
 
