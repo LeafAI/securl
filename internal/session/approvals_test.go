@@ -56,11 +56,21 @@ func TestTwoSitesApprovedAtDifferentTimesExpireTogether(t *testing.T) {
 	c.Put(a, probeDriver{}, first)
 	time.Sleep(10 * time.Millisecond)
 	c.Put(b, probeDriver{}, second)
-	end := func(at time.Time, d time.Duration) time.Time { return at.Add(d).UTC() }
-	if first.ApprovalPeriod == "" || first.ApprovalPeriod != second.ApprovalPeriod {
-		t.Fatalf("two periods: %q %q", first.ApprovalPeriod, second.ApprovalPeriod)
+	if first.ApprovalPeriod != "" {
+		t.Error("the caller's session was changed")
 	}
-	if !end(first.ApprovalAt, first.ApprovalDuration).Equal(end(second.ApprovalAt, second.ApprovalDuration)) {
+	given := func(u *url.URL) *Entry {
+		e, ok := c.Peek(Key(u))
+		if !ok {
+			t.Fatalf("%s: no usable session", u)
+		}
+		return e
+	}
+	one, two := given(a).Session, given(b).Session
+	if one.ApprovalPeriod == "" || one.ApprovalPeriod != two.ApprovalPeriod {
+		t.Fatalf("two periods: %q %q", one.ApprovalPeriod, two.ApprovalPeriod)
+	}
+	if !one.ApprovalAt.Add(one.ApprovalDuration).Equal(two.ApprovalAt.Add(two.ApprovalDuration)) {
 		t.Fatal("the two do not end at the same time")
 	}
 	if err := approval.End(v, time.Now()); err != nil {
@@ -71,9 +81,8 @@ func TestTwoSitesApprovedAtDifferentTimesExpireTogether(t *testing.T) {
 			t.Errorf("%s: a session is used after the approvals ended: %v", u, err)
 		}
 	}
-	third := sample("good")
-	c.Put(a, probeDriver{}, third)
-	if third.ApprovalPeriod == first.ApprovalPeriod {
+	c.Put(a, probeDriver{}, sample("good"))
+	if given(a).Session.ApprovalPeriod == one.ApprovalPeriod {
 		t.Error("a login after the end joins the ended period")
 	}
 	if _, err := c.Lookup(context.Background(), a, http.DefaultClient, time.Hour); err != nil {
@@ -170,5 +179,21 @@ func TestApprovalsAtOnceEndUpInOnePeriod(t *testing.T) {
 		if id := <-ids; id != first {
 			t.Fatal("two periods were started")
 		}
+	}
+}
+
+func TestAnApprovalThatHasRunOutIsNotRevivedByARunningPeriod(t *testing.T) {
+	v := openVault(t, t.TempDir())
+	now := time.Now()
+	running, err := approval.JoinVault(v, now, day)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := approval.JoinVault(v, now.Add(-day), day)
+	if err != nil || old.ID == running.ID || old.Active(time.Now()) {
+		t.Fatalf("an approval a day old joined the running period: %v", err)
+	}
+	if period(t, v).ID != running.ID {
+		t.Error("it replaced the running period")
 	}
 }

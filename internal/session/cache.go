@@ -82,7 +82,7 @@ func (c *Cache) Put(u *url.URL, d site.Driver, s *site.Session) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := time.Now()
-	c.approve(Key(u), d, s, now)
+	s = c.approve(Key(u), d, s, now)
 	e := &Entry{Site: d.Name(), Base: Key(u), Driver: d, Session: s, ObtainedAt: now, ValidatedAt: now}
 	c.m[e.Base] = e
 	c.persist(func(m map[string]record) { m[e.Base] = toRecord(e) })
@@ -141,17 +141,20 @@ func (c *Cache) Lookup(ctx context.Context, u *url.URL, hc *http.Client, fresh t
 }
 
 // approve records the login a person typed for a website whose credentials are not remembered: it is an approval, and
-// joins the shared period. A session that could not be recorded is not usable.
-func (c *Cache) approve(key string, d site.Driver, s *site.Session, now time.Time) {
+// joins the shared period. It answers with a copy that carries the approval, since the caller's session may be in use
+// elsewhere. A session that could not be recorded is not usable.
+func (c *Cache) approve(key string, d site.Driver, s *site.Session, now time.Time) *site.Session {
 	if c.store == nil || s.ApprovalID != "" || !website(key) || !d.NeedsLogin() || c.store.v.State() != vault.Unlocked {
-		return
+		return s
 	}
 	p, err := approval.JoinVault(c.store.v, now, c.Lifetime)
 	if err != nil {
 		c.logf("approval: %v", err)
-		return
+		return s
 	}
-	s.ApprovalPeriod, s.ApprovalAt, s.ApprovalDuration = p.ID, now.UTC(), p.End.Sub(now)
+	approved := *s
+	approved.ApprovalPeriod, approved.ApprovalAt, approved.ApprovalDuration = p.ID, now.UTC(), p.End.Sub(now)
+	return &approved
 }
 
 // Authorized says whether an entry may be used now: ErrExpired when its approval has ended.
