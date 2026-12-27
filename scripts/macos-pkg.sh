@@ -29,8 +29,9 @@
 # it and has no such variable in it: a script that runs as root must not take the choice of account, or of program, from an
 # environment.
 #
-# It is signed when SECURL_SIGN_IDENTITY and SECURL_SIGN_KEYCHAIN name a certificate (scripts/macos-signing-keychain.sh): the
-# binary, as com.leafai.securl, and the package. The project's certificate is self-signed, not a Developer ID, so the first
+# It is signed when SECURL_SIGN_IDENTITY, SECURL_INSTALLER_IDENTITY and SECURL_SIGN_KEYCHAIN name certificates
+# (scripts/macos-signing-keychain.sh): the binary, as com.leafai.securl, and the package. The project's certificates are
+# self-signed, not a Developer ID, so the first
 # double-click is still stopped by Gatekeeper (right-click, Open). The signature of SHA256SUMS (scripts/sign-release.sh)
 # shows who published the file; it is not something macOS looks at.
 set -euo pipefail
@@ -216,7 +217,7 @@ productbuild --distribution "$work/Distribution" --package-path "$work" "$out" >
 [ -s "$out" ] || die "no package was written"
 signed=no
 if [ -n "${SECURL_SIGN_IDENTITY:-}" ]; then
-  productsign --timestamp=none --keychain "$SECURL_SIGN_KEYCHAIN" --sign "$SECURL_SIGN_IDENTITY" "$out" "$work/signed.pkg" >/dev/null
+  productsign --timestamp=none --keychain "$SECURL_SIGN_KEYCHAIN" --sign "${SECURL_INSTALLER_IDENTITY:?}" "$out" "$work/signed.pkg" >/dev/null
   mv -f "$work/signed.pkg" "$out"
   signed=yes
 fi
