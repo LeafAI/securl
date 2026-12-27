@@ -51,10 +51,11 @@ open securl_macos.pkg            # or: sudo installer -pkg securl_macos.pkg -tar
 securl version
 ```
 
-- **The package is not signed by Apple**, which needs a Developer ID certificate that this project does not have. It is signed
-  with the project's own self-signed certificate ([`keys/securl-codesign.cer`](keys/securl-codesign.cer)), as is the binary in
-  it, so that macOS sees each new version as the same program; `pkgutil --check-signature securl_macos.pkg` shows the signer,
-  and the fingerprint to compare is that of `openssl x509 -inform DER -in keys/securl-codesign.cer -noout -fingerprint -sha256`.
+- **The package is not signed by Apple**, which needs a Developer ID certificate that this project does not have. The package and
+  the binary in it are signed with the project's own self-signed certificates
+  ([`keys/securl-installer.cer`](keys/securl-installer.cer) and [`keys/securl-codesign.cer`](keys/securl-codesign.cer)), so that
+  macOS sees each new version as the same program; `pkgutil --check-signature securl_macos.pkg` shows the signer,
+  and the fingerprint to compare is that of `openssl x509 -inform DER -in keys/securl-installer.cer -noout -fingerprint -sha256`.
   macOS does not trust that certificate, so it will stop
   the first double-click ("cannot be opened because it is from an unidentified developer"): right-click the file and choose Open,
   or allow it in System Settings, Privacy & Security. The signature of `SHA256SUMS` above is what shows who published the file, and
@@ -131,9 +132,10 @@ gh run download <run-id> -R LeafAI/securl -n securl-build -D securl-build
 
 The files are kept with the run. They are not listed in the signed `SHA256SUMS` of a release.
 
-The signing certificate is made with `scripts/macos-signing-cert.sh`. Its private key is only in the secrets of the
-`macos-signing` environment (`MACOS_CODESIGN_CERT_P12`, `MACOS_CODESIGN_CERT_PASSWORD`, `MACOS_CODESIGN_IDENTITY`), which only
-`master` can use. Replacing it changes the identity macOS sees.
+The two signing certificates are made with `scripts/macos-signing-cert.sh`. Their private keys are only in the secrets of the
+`macos-signing` environment (`MACOS_CODESIGN_CERT_P12`, `MACOS_INSTALLER_CERT_P12`, their one password
+`MACOS_CODESIGN_CERT_PASSWORD`, `MACOS_CODESIGN_IDENTITY` and `MACOS_INSTALLER_IDENTITY`), which only `master` can use.
+Replacing them changes the identity macOS sees.
 
 ## Linux packages (DEB / RPM)
 
