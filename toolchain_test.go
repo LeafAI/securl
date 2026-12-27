@@ -10,11 +10,11 @@ import (
 
 // The binary links the Go standard library of the toolchain that built it, and securl's http.Client talks to sites that
 // are not trusted. govulncheck found 19 reachable vulnerabilities in net/http, crypto/tls, crypto/x509, net/url, net and
-// others with Go 1.25.9; the last of them is fixed only in Go 1.26.9. Every place that picks a Go version has to say at
-// least that, or a build quietly goes back to a standard library with those holes.
+// others with Go 1.25.9; the last of them is fixed only in Go 1.26.9. securl also needs Go 1.27 for crypto/mldsa. Every
+// place that picks a Go version has to say at least minGo, or a build quietly goes back to an older standard library.
 
 // minGo is the oldest Go whose standard library has none of the vulnerabilities govulncheck reported as reachable.
-const minGo = "1.26.9"
+const minGo = "1.27.5"
 
 func goVersionParts(t *testing.T, v string) []int {
 	t.Helper()
@@ -83,12 +83,13 @@ func TestTheGoModCheckRefusesEveryOlderOrVagueDirective(t *testing.T) {
 		"1.25.0 (before the fixes)":          "module m\n\ngo 1.25.0\n",
 		"1.25.14 (the last 1.25)":            "module m\n\ngo 1.25.14\n",
 		"1.26.0 (the first 1.26)":            "module m\n\ngo 1.26.0\n",
-		"1.26.8 (one short)":                 "module m\n\ngo 1.26.8\n",
+		"1.26.9 (the old minimum)":           "module m\n\ngo 1.26.9\n",
+		"1.27.4 (one short)":                 "module m\n\ngo 1.27.4\n",
 		"1.26 (no patch: accepts the first)": "module m\n\ngo 1.26\n",
 		// Newer than the minimum, but without a patch it accepts the first release of that minor version, which carries
 		// whatever was found in it afterwards. Only the rule that asks for the patch refuses this one.
 		"1.27 (newer, but no patch)":     "module m\n\ngo 1.27\n",
-		"a toolchain line that is older": "module m\n\ngo 1.26.9\n\ntoolchain go1.26.2\n",
+		"a toolchain line that is older": "module m\n\ngo 1.27.5\n\ntoolchain go1.26.2\n",
 		"no go directive":                "module m\n",
 	}
 	for name, mod := range bad {
@@ -97,11 +98,11 @@ func TestTheGoModCheckRefusesEveryOlderOrVagueDirective(t *testing.T) {
 		}
 	}
 	good := map[string]string{
-		"exactly the minimum":     "module m\n\ngo 1.26.9\n",
-		"a later patch":           "module m\n\ngo 1.26.10\n",
-		"a later minor":           "module m\n\ngo 1.27.0\n",
-		"a newer toolchain line":  "module m\n\ngo 1.26.9\n\ntoolchain go1.27.2\n",
-		"the same toolchain line": "module m\n\ngo 1.26.9\n\ntoolchain go1.26.9\n",
+		"exactly the minimum":     "module m\n\ngo 1.27.5\n",
+		"a later patch":           "module m\n\ngo 1.27.10\n",
+		"a later minor":           "module m\n\ngo 1.28.0\n",
+		"a newer toolchain line":  "module m\n\ngo 1.27.5\n\ntoolchain go1.28.2\n",
+		"the same toolchain line": "module m\n\ngo 1.27.5\n\ntoolchain go1.27.5\n",
 	}
 	for name, mod := range good {
 		if p := checkGoMod(t, mod); len(p) != 0 {
