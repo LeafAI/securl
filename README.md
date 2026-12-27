@@ -118,6 +118,39 @@ The package installs `/usr/local/bin/securl` and sets up the per-user launch age
 the daemon locked. Locally built packages are unsigned; macOS may require explicit approval in System Settings
 before opening them.
 
+## SSH keys
+
+securl can hold SSH keys and sign with them, so that no private key has to lie on disk. Keys are Ed25519, or
+`mldsa44-ed25519`, a post-quantum hybrid that needs OpenSSH 10.6 or later on both ends.
+
+```bash
+securl ssh generate work                      # or: --type mldsa44-ed25519
+securl ssh import old ~/.ssh/id_ed25519       # asks for the file's passphrase if it has one
+securl ssh export work ./work_key             # a new file, mode 0600, under a passphrase you type
+securl ssh public work                        # the line for authorized_keys or your Git hosting
+securl ssh list
+securl ssh policy work ask|always-ask|allow
+securl ssh delete work
+```
+
+Each of these asks for the vault passphrase and needs a terminal, so an agent cannot run them for you. RSA and ECDSA keys are
+refused.
+
+**Signing** is done by the SSH agent of the running daemon:
+
+```bash
+securl daemon            # if it is not running already
+securl unlock
+eval "$(securl ssh env)" # sets SSH_AUTH_SOCK for this shell; securl never sets it by itself
+ssh-add -L
+```
+
+A program that asks for a signature waits while you are sent a link; type `APPROVE` on the page, or press Reject. With the
+policy `ask` (the default) the key then signs until the approvals expire (`securl approvals status`), for **any** program of
+your user; `always-ask` asks every time; `allow` never asks. Use `always-ask` for keys to hosts that matter. The usual limits
+on how often a person is asked apply. Approval needs a DingTalk or Zulip link bot. The agent lists keys and signs, and does
+nothing else: it serves no password, token or code.
+
 ## Build one platform on GitHub
 
 The **Build one target** workflow builds a single platform with the same scripts as nightly and publishes nothing. For macOS it
@@ -721,9 +754,9 @@ securl archery run-sql --url https://archery.corp.example --instance x --databas
 ```
 
 - Every command, by the tool it runs: `securl session open|wait|list|close`, `securl site list`, `securl request`, `securl db
-  targets|query|exec`, `securl telegram targets|send|read`, `securl zulip targets|send|read`, `securl dingtalk targets|send`, `securl redis targets|query|exec`, `securl rocketmq targets|read` and `securl archery instances|groups|query|run-sql|wait|workflow-status|cancel`. `securl session close`
+  targets|query|exec`, `securl telegram targets|send|read`, `securl zulip targets|send|read`, `securl dingtalk targets|send`, `securl redis targets|query|exec`, `securl rocketmq targets|read`, `securl approvals status|end`, `securl ssh key-list` and `securl archery instances|groups|query|run-sql|wait|workflow-status|cancel`. `securl session close`
   asks a person to confirm and waits for them. The flags of a command are `securl <group> <command> --help`. Besides the
-  tools: `securl vault init|status|passwd|migrate`, `securl unlock`, `securl daemon` (and `status`, `install`, `uninstall`),
+  tools: `securl ssh generate|import|export|policy|delete|list|public|env`, `securl vault init|status|passwd|migrate`, `securl unlock`, `securl daemon` (and `status`, `install`, `uninstall`),
   `securl doctor`, `securl config ...`, `securl page [dir]` (write the login page to a directory, to host it yourself),
   `securl serve` and `securl version`. `-config <file>` and `--no-daemon` may stand anywhere; `--wait=false` makes a command
   that would wait for a person print the pending answer and exit `4` at once.

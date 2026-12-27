@@ -21,6 +21,7 @@ import (
 type socketServer struct {
 	l    net.Listener
 	path string
+	cfg  *config.Config
 	done chan struct{}
 	once sync.Once
 }
@@ -39,7 +40,7 @@ func openSocket(cfg *config.Config, want bool) (*socketServer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &socketServer{l: l, path: path, done: make(chan struct{})}, nil
+	return &socketServer{l: l, path: path, cfg: cfg, done: make(chan struct{})}, nil
 }
 
 // active is whether this process is serving the socket.
@@ -59,6 +60,8 @@ func (s *socketServer) serve(ctx context.Context, srv *mcp.Server, app *mcpserve
 	log.Printf("securl: also listening on %s (the vault is %s)", s.path, app.VaultState())
 	go func() {
 		defer close(s.done)
+		sshDone := serveSSH(ctx, s.cfg, app, log.Printf)
+		defer sshDone()
 		daemon.Serve(ctx, s.l, srv, daemon.Options{Log: log.Printf})
 	}()
 }

@@ -14,13 +14,14 @@ import (
 	"github.com/LeafAI/securl/internal/audit"
 	"github.com/LeafAI/securl/internal/remember"
 	"github.com/LeafAI/securl/internal/site"
+	"github.com/LeafAI/securl/internal/sshkeys"
 	"github.com/LeafAI/securl/internal/vault"
 )
 
 type ApprovalsOutput struct {
 	Active   bool     `json:"active" jsonschema:"Whether an approval period is running."`
 	EndsAt   string   `json:"ends_at,omitempty" jsonschema:"When every approval ends."`
-	Approved []string `json:"approved" jsonschema:"The sites that are approved until then."`
+	Approved []string `json:"approved" jsonschema:"The sites, and SSH keys as ssh:name, that are approved until then."`
 }
 
 // grantLeft is how long an approval given now would last: what is left of the running period, or a whole one. It is what
@@ -113,6 +114,15 @@ func (s *Server) approvalsStatus(_ context.Context, _ *mcp.CallToolRequest, _ Em
 	for _, e := range c.cache.List() {
 		if !e.Session.ApprovalAt.IsZero() && c.cache.Authorized(&e) == nil {
 			approved[e.Base] = true
+		}
+	}
+	keys, err := sshkeys.List(s.vault)
+	if err != nil {
+		return nil, classify(err)
+	}
+	for _, k := range keys {
+		if k.Approved {
+			approved["ssh:"+k.Name] = true
 		}
 	}
 	for key := range approved {

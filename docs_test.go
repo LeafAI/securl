@@ -26,7 +26,7 @@ func realTools(t *testing.T) map[string]bool {
 	return have
 }
 
-var toolish = regexp.MustCompile("`((?:session|site|vault|archery|db|telegram|dingtalk|redis|rocketmq|zulip|approvals)_[a-z_]+)`")
+var toolish = regexp.MustCompile("`((?:session|site|vault|archery|db|telegram|dingtalk|redis|rocketmq|zulip|approvals|ssh_key)_[a-z_]+)`")
 
 func TestEveryToolTheDocumentsNameExists(t *testing.T) {
 	have := realTools(t)

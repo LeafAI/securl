@@ -75,6 +75,10 @@ func main() {
 		os.Exit(runVault(os.Args[2:]))
 	}
 
+	if len(os.Args) > 1 && os.Args[1] == "ssh" && !(len(os.Args) > 2 && os.Args[2] == "key-list") {
+		os.Exit(runSSH(os.Args[2:]))
+	}
+
 	if len(os.Args) > 1 && os.Args[1] == "unlock" {
 		os.Exit(runUnlock(os.Args[2:]))
 	}

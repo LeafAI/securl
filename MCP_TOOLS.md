@@ -15,7 +15,7 @@ See README, "From the command line".
 
 ## 0. Conventions
 
-**Tools (23)**
+**Tools (24)**
 
 | Tool | Purpose | Blocks? |
 |---|---|---|
@@ -28,6 +28,7 @@ See README, "From the command line".
 | `session_list` | list sessions (no secrets) | no |
 | `approvals_status` | when the approvals end and which sites are approved | no |
 | `approvals_end` | end every approval now | no |
+| `ssh_key_list` | the SSH keys securl holds: public keys, policies, approvals | no |
 | `session_close` | forget session(s), once a person has confirmed on a page | up to `max_block_seconds` |
 | `archery_instances` | list instances/databases the user can use | no |
 | `archery_groups` | list resource groups (and a group's writable instances) | no |
@@ -350,6 +351,17 @@ Input: `{}`. Every approval ends at one time: the first one starts the period an
 ```
 `approvals_end` ends the period at once, so that each site needs a person again, and answers with `active: false`. Saved
 sessions and credentials are kept. It asks nobody, because it only takes access away. Call it only when the user asked.
+
+## 4b. `ssh_key_list`
+
+Input: `{}`. Public material only.
+```jsonc
+{ "keys": [ { "name":"work", "type":"ssh-ed25519", "policy":"ask", "fingerprint":"SHA256:...", "public_key":"ssh-ed25519 AAAA... me@host", "approved":true } ],
+  "approvals_end_at": "..." }
+```
+No tool makes, imports, exports, changes or removes a key: the owner does that with `securl ssh` in a terminal, with the vault
+passphrase. Signing is not a tool either; programs sign through the daemon's SSH agent socket (`securl ssh env`), and a person
+approves according to the key's policy.
 
 ## 5. `session_close`
 

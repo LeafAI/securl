@@ -70,7 +70,9 @@ func runDaemon(args []string) int {
 		return 3
 	}
 	logf("listening on %s (the vault is %s)", sock, app.VaultState())
+	sshDone := serveSSH(ctx, cfg, app, logf)
 	daemon.Serve(ctx, l, srv, daemon.Options{Log: logf})
+	sshDone()
 	app.Lock() // the passphrase is not kept past the daemon
 	app.Close()
 	logf("stopped")
