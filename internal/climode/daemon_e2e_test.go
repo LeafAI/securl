@@ -87,14 +87,12 @@ func TestOneDaemonServesALoginAndTheCommandsThatFollowIt(t *testing.T) {
 func TestADaemonLocksItselfAfterTheIdleTimeAndTheNextCommandHasToAsk(t *testing.T) {
 	r := newRig(t, false)
 	rec := r.withRobot()
-	r.cfg.Vault.IdleLock = 400 * time.Millisecond
+	r.cfg.Vault.IdleLock = 8 * time.Second // long enough for a slow runner to reach its first command
 	sock, app := r.startDaemon(t)
 	r.viaDaemon(sock)
 	_ = app
-	// This test failed once on a CI runner, at its first command, which found the vault shut, 0.5 s into the test and with an idle
-	// time of 0.4 s. The cause was never reproduced. If the runner was slow between making the daemon and sending the first command,
-	// the idle time ran out before the command; the idle time is judged when somebody looks at the vault, so that would look exactly
-	// like this. What is recorded here tells that apart from anything else the next time it fails: it changes nothing the test checks.
+	// Starting a command restarts the idle time (the rig's command and the daemon share one vault), so it has to outlast
+	// what happens from there until the daemon looks at the vault. A runner under the race detector took longer than 0.4 s.
 	madeAt := time.Now()
 
 	code := r.run(t, "session", "list")
@@ -106,7 +104,7 @@ func TestADaemonLocksItselfAfterTheIdleTimeAndTheNextCommandHasToAsk(t *testing.
 		t.Fatalf("the vault was %v right after the first command, %v after the daemon was made (idle time %v): it must be open straight after use",
 			r.vault.State(), time.Since(madeAt).Round(time.Millisecond), r.cfg.Vault.IdleLock)
 	}
-	time.Sleep(900 * time.Millisecond) // more than twice the idle time, with nobody using the daemon
+	time.Sleep(r.cfg.Vault.IdleLock + 2*time.Second) // past the idle time, with nobody using the daemon
 	if st := r.vault.State(); st != vault.Locked {
 		t.Fatalf("the daemon's vault is %v after the idle time; the documents say it locks", st)
 	}
