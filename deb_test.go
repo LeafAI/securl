@@ -45,7 +45,14 @@ func debTool(t *testing.T, path string, args ...string) []byte {
 	if _, err := exec.LookPath("dpkg-deb"); err == nil {
 		cmd = exec.Command("dpkg-deb", append(args, path)...)
 	} else {
-		cmd = exec.Command("docker", append([]string{"run", "--rm", "--network=none", "-v", filepath.Dir(path) + ":/packages:ro", "debian:bookworm-slim", "dpkg-deb"}, append(args, "/packages/"+filepath.Base(path))...)...)
+		// Through a pipe, as in deb.sh: Docker may not see the directory.
+		pkg, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer pkg.Close()
+		cmd = exec.Command("docker", append([]string{"run", "--rm", "-i", "--network=none", "debian:bookworm-slim", "sh", "-euc", `cat > /tmp/p.deb; dpkg-deb "$@" /tmp/p.deb`, "sh"}, args...)...)
+		cmd.Stdin = pkg
 	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -121,7 +128,12 @@ func TestDebServiceNeverRunsAsRootOrUnlocksTheVault(t *testing.T) {
 
 func debMaintainerFixture(t *testing.T, scriptName, failAction string) (string, string, []string) {
 	t.Helper()
-	dir := t.TempDir()
+	// A socket path is limited to about 104 bytes, and t.TempDir() is long on macOS.
+	dir, err := os.MkdirTemp("/tmp", "deb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
 	runtime := filepath.Join(dir, "users", "1000")
 	for _, path := range []string{runtime, filepath.Join(dir, "systemd"), filepath.Join(dir, "bin")} {
 		if err := os.MkdirAll(path, 0o755); err != nil {
