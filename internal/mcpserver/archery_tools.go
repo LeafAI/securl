@@ -198,7 +198,7 @@ func (s *Server) archeryRunSQL(ctx context.Context, req *mcp.CallToolRequest, in
 }
 
 func (s *Server) waitWorkflow(ctx context.Context, req *mcp.CallToolRequest, k *core, c *archery.Client, id int, max time.Duration, check []archery.CheckRow) (any, *ToolError) {
-	var n float64
+	var n progress
 	out, err := k.tracker.Wait(ctx, c, id, max, func(phase string) {
 		s.progress(ctx, req, &n, "archery workflow "+itoa(id)+": "+phase)
 	})

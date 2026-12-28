@@ -213,7 +213,8 @@ sudo securl daemon uninstall          # removes the plist and stops the daemon o
 - It needs root, because the agent is for every user. As an ordinary user, `install` says so and what to run; nothing is written.
 - The plist names **no user and no path under anyone's home**: it is one file for everybody, and launchd expands neither `~` nor
   `$HOME` in it. It runs `/usr/local/bin/securl daemon -log default` by an absolute path, with no shell and nothing secret in it or in
-  its environment. `-log default` makes the daemon open `~/Library/Logs/securl-daemon.log` of the user it runs as (mode 0600), and its
+  its environment. `-log default` makes the daemon open `~/Library/Logs/securl-daemon.log` of the user it runs as (mode 0600), and copy it to the unified log through
+  `/usr/bin/logger`; its
   configuration is found from that user's own `HOME`. launchd starts it again whatever the way it stopped, and not more than
   once in 30 seconds. A daemon that is killed (`kill` or `pkill`) stops in order, exits 0, and is started again by launchd, **locked**:
   `securl unlock` opens it. To stop it for good, take the agent out of launchd with `sudo securl daemon uninstall` (that is `bootout`:

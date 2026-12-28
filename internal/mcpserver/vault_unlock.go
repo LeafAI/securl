@@ -165,7 +165,7 @@ func (s *Server) awaitUnlock(ctx context.Context, req *mcp.CallToolRequest, f *f
 	defer tick.Stop()
 	timer := time.NewTimer(max)
 	defer timer.Stop()
-	var n float64
+	var n progress
 	var fresh <-chan time.Time
 	if f.ViaAgent() {
 		lt := time.NewTicker(50 * time.Millisecond)

@@ -7,8 +7,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/signal"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -124,9 +126,15 @@ func openDaemonLog(spec string) (io.Writer, func(), error) {
 	if path == "" {
 		return os.Stderr, func() {}, nil
 	}
-	f, err := daemonlog.Open(path)
+	l, err := daemonlog.New(path)
 	if err != nil {
 		return nil, nil, err
 	}
-	return f, func() { f.Close() }, nil
+	if spec == daemonlog.Default && runtime.GOOS == "darwin" {
+		l.Copy(daemonlog.SystemLogger)
+	}
+	// What other packages log goes to the same place, not to a standard error that launchd throws away.
+	log.SetOutput(l)
+	log.SetFlags(0)
+	return l, func() { l.Close() }, nil
 }

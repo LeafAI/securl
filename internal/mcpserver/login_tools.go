@@ -201,7 +201,7 @@ func (s *Server) await(ctx context.Context, req *mcp.CallToolRequest, f *flow.Fl
 	defer tick.Stop()
 	timer := time.NewTimer(max)
 	defer timer.Stop()
-	var n float64
+	var n progress
 	s.progress(ctx, req, &n, describe(f))
 	var fresh <-chan time.Time // with the link going to the agent, a link it has not been handed yet ends the wait
 	if f.ViaAgent() {
