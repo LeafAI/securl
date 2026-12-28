@@ -382,9 +382,9 @@ func (s *Server) sessions(_ context.Context, _ *mcp.CallToolRequest, _ Empty) (a
 		var approvalValid *bool
 		if !e.Session.ApprovalAt.IsZero() {
 			ends := remember.Deadline(e.Session.ApprovalAt, e.Session.ApprovalDuration)
-			// Ending the approvals early moves the period's end before the one the session was given.
-			if p, err := approval.Load(s.vault); err == nil && !p.Ended.IsZero() && p.End.Before(ends) {
-				ends = p.End
+			// The approvals may have been ended before the time the session was given.
+			if p, err := approval.Load(s.vault, approval.Web); err == nil && p.Ended.After(e.Session.ApprovalAt) && p.Ended.Before(ends) {
+				ends = p.Ended
 			}
 			approvalExpiry = fmtTime(ends)
 			valid := c.cache.Authorized(&e) == nil

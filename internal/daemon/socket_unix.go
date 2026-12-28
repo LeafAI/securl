@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -26,6 +27,9 @@ const maxSocketPath = 103
 // of the file is whatever the umask left.
 var afterBind func(path string)
 
+// bindMu keeps two sockets from being made at once: the umask belongs to the whole process.
+var bindMu sync.Mutex
+
 var errNotRunning = errors.New("no daemon is running")
 
 // IsNotRunning reports whether err means that nothing is listening on the socket (no file, or a file nobody listens on).
@@ -33,36 +37,58 @@ func IsNotRunning(err error) bool { return errors.Is(err, errNotRunning) }
 
 // Listen makes the socket and returns its listener. It refuses if a daemon is already listening on it, replaces a socket left
 // by a daemon that died, and refuses to touch anything that is not a socket or to put one where other users could replace it.
-func Listen(path string) (net.Listener, error) {
+//
+// While it listens, it makes the socket again when the file is gone.
+func Listen(path string) (*Socket, error) {
+	l, info, err := bind(path)
+	if err != nil {
+		return nil, err
+	}
+	s := &Socket{path: path, cur: l, info: info, done: make(chan struct{})}
+	go s.keep()
+	return s, nil
+}
+
+func bind(path string) (*net.UnixListener, os.FileInfo, error) {
+	bindMu.Lock()
+	defer bindMu.Unlock()
 	if len(path) > maxSocketPath {
-		return nil, fmt.Errorf("the socket path is too long (%d bytes, at most %d): set daemon.socket to a shorter one", len(path), maxSocketPath)
+		return nil, nil, fmt.Errorf("the socket path is too long (%d bytes, at most %d): set daemon.socket to a shorter one", len(path), maxSocketPath)
 	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("daemon: %w", err)
+		return nil, nil, fmt.Errorf("daemon: %w", err)
 	}
 	if err := checkDir(dir); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := clearStale(path); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// The socket is created with the umask closed, so there is no moment between its creation and a chmod in which another
 	// user could connect to it.
 	old := setUmask(0o177)
-	l, err := net.Listen("unix", path)
+	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	setUmask(old)
 	if err != nil {
-		return nil, fmt.Errorf("daemon: %w", err)
+		return nil, nil, fmt.Errorf("daemon: %w", err)
 	}
+	// Closing removes the file by name, whoever made it. Socket removes it only while it is still this one.
+	l.SetUnlinkOnClose(false)
 	if afterBind != nil {
 		afterBind(path)
 	}
 	if err := os.Chmod(path, 0o600); err != nil {
 		l.Close()
-		return nil, fmt.Errorf("daemon: %w", err)
+		os.Remove(path)
+		return nil, nil, fmt.Errorf("daemon: %w", err)
 	}
-	return l, nil
+	info, err := os.Lstat(path)
+	if err != nil {
+		l.Close()
+		return nil, nil, fmt.Errorf("daemon: %w", err)
+	}
+	return l, info, nil
 }
 
 // checkDir refuses a directory that someone else owns or can write to: they could delete the socket and put their own in its

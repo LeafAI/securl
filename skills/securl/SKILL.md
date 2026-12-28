@@ -505,8 +505,10 @@ carries a credential. With no arguments (or only `-config`), `securl` is still t
 - `securl session close (--url <url> | --all) [--reason <text>] [--close-id <id>] [--max-block-seconds <n>]` asks the person to
   confirm, and waits for them (see "Closing sessions"). `--url` and `--all` are exclusive. Never use `--all` unless the user asked
   for every session to go.
-- `securl approvals status` says when every approval ends and which sites are approved until then. It needs the vault open.
-- `securl approvals end` ends every approval now, so each site needs a person again. Use it only when the user asked.
+- `securl approvals status` says what is approved, when each kind (`web`, `ssh`) ends, and whether the SSH socket can be reached.
+  It needs the vault open.
+- `securl approvals end [--kind web|ssh]` (or just `securl approvals end ssh`) ends the approvals of one kind, or all, so each site or key needs a person again. Use it only
+  when the user asked. How long a kind lasts is changed by the user in their own terminal; do not run that for them.
 - `securl ssh key-list` lists the SSH keys securl holds: public keys, policies and which are approved. It needs the vault open.
   The user makes, imports and exports keys with `securl ssh generate|import|export` in their own terminal, with the vault
   passphrase; do not run those for them. `securl ssh env` prints the line that points `SSH_AUTH_SOCK` at securl's agent.

@@ -93,8 +93,9 @@ type Server struct {
 	zulipHTTP *http.Client
 
 	mu       sync.Mutex
-	core     *core     // nil while the vault is locked
-	unlocker *unlocker // works while the vault is locked
+	core     *core               // nil while the vault is locked
+	unlocker *unlocker           // works while the vault is locked
+	sshAgent func() SSHAgentInfo // nil when this process serves no SSH agent
 }
 
 // core is everything that holds or handles a secret. It exists only while the vault is open: it is built when the
@@ -372,10 +373,10 @@ func (s *Server) register(m *mcp.Server) error {
 			return addTool(m, s.observe, spec[SessionsOutput]{toolSessionList, "List sessions", "List the sites that have a session (never the credentials).", ro}, s.sessions)
 		},
 		func() error {
-			return addTool(m, s.observe, spec[ApprovalsOutput]{toolApprovalsStatus, "Show the approvals", "When the current approval period ends and which sites are approved until then. Every approval ends at that one time.", ro}, s.approvalsStatus)
+			return addTool(m, s.observe, spec[ApprovalsOutput]{toolApprovalsStatus, "Show the approvals", "What is approved now, when it ends, and how each kind of approval lasts: web (websites) and ssh (SSH keys). All approvals of a kind end at one time.", ro}, s.approvalsStatus)
 		},
 		func() error {
-			return addTool(m, s.observe, spec[ApprovalsOutput]{toolApprovalsEnd, "End all approvals", "End every approval now, so that each site needs a person again. Saved sessions and credentials are kept. Use it only when the user asked for it.", &mcp.ToolAnnotations{DestructiveHint: &destructive}}, s.approvalsEnd)
+			return addTool(m, s.observe, spec[ApprovalsOutput]{toolApprovalsEnd, "End approvals", "End the approvals of one kind (web or ssh), or of all when none is named, so that each site or key needs a person again. Saved sessions and credentials are kept. Use it only when the user asked for it.", &mcp.ToolAnnotations{DestructiveHint: &destructive}}, s.approvalsEnd)
 		},
 		func() error {
 			return addTool(m, s.observe, spec[SSHKeysOutput]{toolSSHKeyList, "List SSH keys", "List the SSH keys securl holds: public keys, fingerprints, policies and whether each is approved now. A private key is never returned; keys are made, imported and exported by the owner with `securl ssh` in a terminal.", ro}, s.sshKeyList)

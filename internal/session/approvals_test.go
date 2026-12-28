@@ -18,7 +18,7 @@ const day = 24 * time.Hour
 
 func period(t *testing.T, v *vault.Vault) approval.Period {
 	t.Helper()
-	p, err := approval.Load(v)
+	p, err := approval.Load(v, approval.Web)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestApprovalsAtOnceEndUpInOnePeriod(t *testing.T) {
 	ids := make(chan string, 8)
 	for i := range 8 {
 		go func() {
-			p, err := approval.JoinVault([]*vault.Vault{v, other}[i%2], time.Now(), day)
+			p, err := approval.JoinVault([]*vault.Vault{v, other}[i%2], approval.Web, time.Now(), day)
 			if err != nil {
 				t.Error(err)
 			}
@@ -185,11 +185,11 @@ func TestApprovalsAtOnceEndUpInOnePeriod(t *testing.T) {
 func TestAnApprovalThatHasRunOutIsNotRevivedByARunningPeriod(t *testing.T) {
 	v := openVault(t, t.TempDir())
 	now := time.Now()
-	running, err := approval.JoinVault(v, now, day)
+	running, err := approval.JoinVault(v, approval.Web, now, day)
 	if err != nil {
 		t.Fatal(err)
 	}
-	old, err := approval.JoinVault(v, now.Add(-day), day)
+	old, err := approval.JoinVault(v, approval.Web, now.Add(-day), day)
 	if err != nil || old.ID == running.ID || old.Active(time.Now()) {
 		t.Fatalf("an approval a day old joined the running period: %v", err)
 	}

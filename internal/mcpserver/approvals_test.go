@@ -21,20 +21,20 @@ func TestAnAnswerIsRefusedWhenThePeriodThePersonWasShownNoLongerRuns(t *testing.
 		t.Fatal(err)
 	}
 	now := time.Now()
-	p, err := approval.JoinVault(v, now, time.Hour)
+	p, err := approval.JoinVault(v, approval.Web, now, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if outlasted(v, p.ID, now.Add(time.Minute)) || outlasted(v, "", now) {
+	if outlasted(v, approval.Web, p.ID, now.Add(time.Minute)) || outlasted(v, approval.Web, "", now) {
 		t.Fatal("an answer in time, or one that starts a period, was refused")
 	}
-	if !outlasted(v, p.ID, now.Add(time.Hour)) {
+	if !outlasted(v, approval.Web, p.ID, now.Add(time.Hour)) {
 		t.Error("the period ran out while the page was open")
 	}
 	if err := approval.End(v, now.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if !outlasted(v, p.ID, now.Add(2*time.Minute)) {
+	if !outlasted(v, approval.Web, p.ID, now.Add(2*time.Minute)) {
 		t.Error("the approvals were ended while the page was open")
 	}
 }
@@ -44,7 +44,7 @@ func TestASessionWithoutSavedCredentialsSendsNothingAfterTheApprovalsEnd(t *test
 	if err := v.Init("correct horse battery staple"); err != nil {
 		t.Fatal(err)
 	}
-	p, err := approval.JoinVault(v, time.Now(), time.Hour)
+	p, err := approval.JoinVault(v, approval.Web, time.Now(), time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

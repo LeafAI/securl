@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/LeafAI/securl/internal/approval"
 	"github.com/LeafAI/securl/internal/audit"
 	"github.com/LeafAI/securl/internal/flow"
 	"github.com/LeafAI/securl/internal/remember"
@@ -122,7 +123,7 @@ func (a *setupAsker) Ask(ctx context.Context, mode string, fields []site.Field) 
 			a.record.Extras = extraValues
 		}
 		a.approvedAt = time.Now()
-		if outlasted(a.vault, a.shown, a.approvedAt) {
+		if outlasted(a.vault, approval.Web, a.shown, a.approvedAt) {
 			return nil, remember.ErrApprovalRequired
 		}
 		if len(seed) > 0 {
@@ -197,7 +198,7 @@ func (d rememberedDriver) setup(ctx context.Context, base *url.URL, ask site.Ask
 		a.record.Secret = append([]byte(nil), old.Secret...)
 	}
 	defer func() { clear(a.record.Secret) }()
-	a.shown = d.s.shownPeriod()
+	a.shown = d.s.shownPeriod(approval.Web)
 	sess, err := remember.Run(ctx, d.Driver, base, a, hc)
 	if err != nil {
 		return nil, err
@@ -276,7 +277,7 @@ func (d rememberedDriver) Login(ctx context.Context, base *url.URL, ask site.Ask
 		return nil, remember.ErrBindingChanged
 	}
 	previous := r
-	shown := d.s.shownPeriod()
+	shown := d.s.shownPeriod(approval.Web)
 	approved := r.Valid(time.Now()) && !d.manage
 	if !approved {
 		if ask == nil {
@@ -330,7 +331,7 @@ func (d rememberedDriver) Login(ctx context.Context, base *url.URL, ask site.Ask
 		client = d.s.grantClient(hc, base, r.Revision)
 	}
 	approvedAt := time.Now()
-	if !approved && outlasted(d.s.vault, shown, approvedAt) {
+	if !approved && outlasted(d.s.vault, approval.Web, shown, approvedAt) {
 		return nil, remember.ErrApprovalRequired
 	}
 	var human site.Asker

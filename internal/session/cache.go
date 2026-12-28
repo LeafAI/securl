@@ -147,7 +147,7 @@ func (c *Cache) approve(key string, d site.Driver, s *site.Session, now time.Tim
 	if c.store == nil || s.ApprovalID != "" || !website(key) || !d.NeedsLogin() || c.store.v.State() != vault.Unlocked {
 		return s
 	}
-	p, err := approval.JoinVault(c.store.v, now, c.Lifetime)
+	p, err := approval.JoinVault(c.store.v, approval.Web, now, c.Lifetime)
 	if err != nil {
 		c.logf("approval: %v", err)
 		return s
@@ -165,7 +165,7 @@ func (c *Cache) approved(key string, e *Entry) error {
 	if !website(key) || !e.Driver.NeedsLogin() || c.store.v.State() != vault.Unlocked {
 		return nil
 	}
-	p, err := approval.Load(c.store.v)
+	p, err := approval.Load(c.store.v, approval.Web)
 	if err != nil || !p.Active(time.Now()) || e.Session.ApprovalPeriod != p.ID {
 		return ErrExpired
 	}

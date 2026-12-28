@@ -10,10 +10,9 @@ import (
 	"github.com/LeafAI/securl/internal/vault"
 )
 
-// runSSH runs `securl ssh ...`, except `key-list`, which is the tool of that name and goes where every tool does.
-func runSSH(args []string) int {
-	path := config.DefaultPath()
-	rest := make([]string, 0, len(args))
+// withoutConfig takes --config and its value out of the arguments of a command that runs in its own process.
+func withoutConfig(args []string) (rest []string, path string) {
+	path = config.DefaultPath()
 	for i := 0; i < len(args); i++ {
 		if (args[i] == "-config" || args[i] == "--config") && i+1 < len(args) {
 			path = args[i+1]
@@ -22,6 +21,12 @@ func runSSH(args []string) int {
 		}
 		rest = append(rest, args[i])
 	}
+	return rest, path
+}
+
+// runSSH runs `securl ssh ...`, except `key-list`, which is the tool of that name and goes where every tool does.
+func runSSH(args []string) int {
+	rest, path := withoutConfig(args)
 	cfg, err := config.Load(path)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "securl ssh: "+err.Error())
