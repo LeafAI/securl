@@ -309,3 +309,17 @@ func TestZulipReadWaitMessageRefusesNegative(t *testing.T) {
 		t.Fatalf("expected invalid_argument for negative wait_message, got %v %v", isErr, out)
 	}
 }
+
+func TestZulipReadMarksWhatTheBotSentAndNotSomebodyWithItsName(t *testing.T) {
+	e := withZulip(t, true, nil)
+	e.api.Say("Dev Team", "t", "Robot", 77, "from the bot")
+	e.api.Say("Dev Team", "t", "Robot", 78, "from a person who took its name")
+	got := msgs(must2(zread(t, e, map[string]any{"channel": "dev"})))
+	if len(got) != 2 || got[0]["own"] != true || got[1]["own"] != nil {
+		t.Errorf("%v", got)
+	}
+	zread(t, e, map[string]any{"channel": "dev"})
+	if n := e.api.Calls["GET /api/v1/users/me"]; n != 1 {
+		t.Errorf("asked %d times who it is", n)
+	}
+}

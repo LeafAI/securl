@@ -561,6 +561,10 @@ so nothing private belongs in a topic; nobody can be mentioned (`@**name**` and 
 because anyone in the channel can write to the agent; `send_limit` (20 a minute by default) is per server; and no message text or topic
 is in the audit log (`grep zulip audit.jsonl` shows the server, the channel, sizes and hashes).
 
+`securl zulip follow --server team --channel dev [--topic <topic>]` prints new messages as they are written, one JSON object per line, for a
+person at a terminal or for an agent that watches a conversation. It asks the daemon, which asks Zulip about 30 times a minute for each
+follower; Zulip allows a bot 200 requests a minute unless its administrator changed that.
+
 ### Telegram: letting an agent talk in a group (or read a channel)
 
 An agent can send to, and read from, chats you name, through a bot. It never gets the bot's token and never chooses a chat.

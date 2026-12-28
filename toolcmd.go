@@ -44,6 +44,19 @@ func runTool(args []string) int {
 	return climode.Run(ctx, args, env)
 }
 
+// runZulipFollow runs `securl zulip follow ...`. It is no tool: a tool answers once.
+func runZulipFollow(args []string) int {
+	rest, path := withoutConfig(args)
+	cfg, err := config.Load(path)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "securl: config: %v\n", err)
+		return 3
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return climode.Follow(ctx, rest, climode.Env{Config: cfg, In: os.Stdin, Out: os.Stdout, Err: os.Stderr})
+}
+
 // runUnlock runs `securl unlock [-config file]`: the person is asked to open the running daemon's vault, by link.
 func runUnlock(args []string) int {
 	for _, a := range args {

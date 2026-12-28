@@ -51,6 +51,7 @@ type ZulipMessage struct {
 	Time      string `json:"time"`
 	Text      string `json:"text"`
 	Truncated bool   `json:"truncated,omitempty"`
+	Own       bool   `json:"own,omitempty" jsonschema:"This bot sent it: you, or another agent that uses the same bot."`
 }
 
 // ZulipReadOutput is what was said in a channel. Notice is securl's own text, the same every time, and says what the messages are.

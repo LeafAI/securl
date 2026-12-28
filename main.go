@@ -79,6 +79,10 @@ func main() {
 		os.Exit(runSSH(os.Args[2:]))
 	}
 
+	if len(os.Args) > 2 && os.Args[1] == "zulip" && os.Args[2] == "follow" {
+		os.Exit(runZulipFollow(os.Args[3:]))
+	}
+
 	if len(os.Args) > 2 && os.Args[1] == "approvals" && os.Args[2] == "policy" {
 		os.Exit(runApprovalsPolicy(os.Args[3:]))
 	}
