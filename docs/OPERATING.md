@@ -702,15 +702,20 @@ challenges still require a person unless an applicable TOTP seed is saved. Gener
 configuration changes invalidate the old credential binding; use the management page to replace it. Only HTTPS sites are supported. The approval window is measured from explicit consent, not a calendar day and not an idle timeout.
 Set security.credential_authorization_ttl in config.yaml (default 24h, e.g. 8h or 30m): the length of an approval period. Restart securl to apply changes; the running period keeps its end.
 
-All approvals expire together. The first approval starts a period (24 hours by default,
+Website approvals expire together. The first approval starts a period (24 hours by default,
 `security.credential_authorization_ttl`), everything approved while it runs ends when it ends, and the next approval
 after that starts a new one. A login you type is an approval too, whether or not you save the credentials, so no website
 session is used after the period ends. An approval given late in a period lasts only for what is left of it, which is what
-the page shows. `securl approvals status` says when it ends and which sites are approved, and `securl approvals end` ends
-it at once. Database, Redis, chat and other tool credentials have no approval that expires.
+the page shows. `securl approvals status` says when it ends and what is approved, and `securl approvals end` ends
+every approval at once; `securl approvals end web` and `securl approvals end ssh` end one kind. Database, Redis, chat and other tool credentials have no approval that expires.
 
 After an upgrade from a version without this, the first unlock ends the period at the earliest time any approval you had
 would have ended: some end sooner, once, and none lasts longer than you agreed to.
+
+SSH keys are a second kind of approval, with a period of their own. `securl approvals policy <web|ssh> <mode>` changes how a
+kind lasts: `separate` (its own period, the default for `ssh`), `shared` (one period with every other shared kind, the default
+for `web`), or `always-ask` (every signature is asked for; `ssh` only). It asks for the vault passphrase in a terminal, and
+ends the approvals of that kind. For a key, the stricter of this mode and the key's own policy counts.
 
 A driver that asks for a field beside the username and the password (a private driver for an admin console that wants a salt typed
 with the credentials, for example) is asked on the same page, in the same envelope, and the value is saved with the password only

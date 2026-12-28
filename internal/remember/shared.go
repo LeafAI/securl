@@ -69,7 +69,8 @@ func Load(v *vault.Vault, key string) (*Record, error) {
 	var r Record
 	err := v.Transaction(func(get func(string) []byte) (map[string][]byte, error) {
 		b := get(Prefix + key)
-		r.window = approval.Decode(get(approval.Key))
+		// A period that cannot be read is no period, which approves nothing.
+		r.window, _ = approval.Current(get, approval.Web)
 		if b == nil {
 			return nil, vault.ErrNoEntry
 		}
@@ -131,7 +132,7 @@ func commit(v *vault.Vault, key string, old, next *Record, removed bool, grant t
 		}
 		changes := map[string][]byte{}
 		if grant > 0 {
-			p, err := approval.Join(get, changes, next.ApprovedAt, grant)
+			p, err := approval.Join(approval.Web, get, changes, next.ApprovedAt, grant)
 			if err != nil {
 				return nil, err
 			}

@@ -101,6 +101,29 @@ today.
 The period is one vault entry, changed in the same transaction as the approval, so several securl
 processes cannot start two.
 
+## Kinds of approval
+
+An approval is of a kind: `web` or `ssh`. Each kind has a mode, kept in the vault:
+
+- `shared`: its approvals belong to the period above. The default for `web`.
+- `separate`: the kind has a period of its own, with the same rules. The default for `ssh`.
+- `always-ask`: nothing lasts; every signature is asked for, even with a key set to `allow`. Only for `ssh`: one task on a
+  website is many requests, and a request never asks a person.
+
+For a key, the stricter of the mode and the key's own policy counts. Changing a mode needs the vault passphrase in a terminal and
+ends the approvals of that kind. A mode that cannot be read approves nothing.
+
+`securl approvals end web|ssh` ends one kind and `securl approvals end` ends all. An approval that was ended is not valid again
+when a later one joins a period that another kind still runs. After the upgrade SSH keys approved in the shared period are asked
+for once more.
+
+## The sockets
+
+The daemon removes both sockets when it stops, replaces one left by a crash, and refuses to start while another daemon is alive.
+While it runs it looks at the files every 2 seconds: one that was deleted, or replaced by a socket nobody listens on, is made
+again; one that another live process listens on is left alone. An SSH socket that cannot be made is tried again, and
+`approvals status` says why.
+
 ## Commands
 
 ```
@@ -114,7 +137,8 @@ securl ssh public <name>
 securl ssh env
 securl ssh key-list
 securl approvals status
-securl approvals end
+securl approvals end [web|ssh]
+securl approvals policy <web|ssh> shared|separate|always-ask
 ```
 
 `generate`, `import`, `export`, `policy`, `delete`, `list` and `public` run in their own process, need a terminal, and ask for

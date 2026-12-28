@@ -26,8 +26,8 @@ See README, "From the command line".
 | `session_wait` | keep waiting for a session that is being opened | up to `max_block_seconds` |
 | `site_list` | list supported sites/drivers | no |
 | `session_list` | list sessions (no secrets) | no |
-| `approvals_status` | when the approvals end and which sites are approved | no |
-| `approvals_end` | end every approval now | no |
+| `approvals_status` | what is approved, until when, and how each kind lasts | no |
+| `approvals_end` | end the approvals of one kind, or all | no |
 | `ssh_key_list` | the SSH keys securl holds: public keys, policies, approvals | no |
 | `session_close` | forget session(s), once a person has confirmed on a page | up to `max_block_seconds` |
 | `archery_instances` | list instances/databases the user can use | no |
@@ -345,11 +345,16 @@ For sessions using enrolled credentials, `authorization_expires_at` gives the gr
 
 ## 4a. `approvals_status` and `approvals_end`
 
-Input: `{}`. Every approval ends at one time: the first one starts the period and later ones join it.
+Input of `approvals_status`: `{}`. All approvals of a kind end at one time: the first one starts the period and later ones join
+it. The kinds are `web` and `ssh`; `ends_at` at the top is the last end. `ssh_agent` is there when the process serves one.
 ```jsonc
-{ "active": true, "ends_at": "...", "approved": [ "https://gitlab.corp.example" ] }
+{ "active": true, "ends_at": "...", "approved": [ "https://gitlab.corp.example" ],
+  "kinds": [ { "kind":"web", "mode":"shared", "active":true, "ends_at":"...", "approved":[ "https://gitlab.corp.example" ] },
+             { "kind":"ssh", "mode":"separate", "active":false, "approved":[] } ],
+  "ssh_agent": { "socket":"/run/user/1000/securl/ssh.sock", "listening":true } }
 ```
-`approvals_end` ends the period at once, so that each site needs a person again, and answers with `active: false`. Saved
+`approvals_end` takes `{ "kind": "web" | "ssh" }` (left out: all), ends those approvals at once, so that each site or key needs a
+person again, and answers like `approvals_status`. The owner changes a mode with `securl approvals policy` in a terminal. Saved
 sessions and credentials are kept. It asks nobody, because it only takes access away. Call it only when the user asked.
 
 ## 4b. `ssh_key_list`

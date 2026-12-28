@@ -148,11 +148,11 @@ func (s *Server) askSSH(ctx context.Context, c *core, k sshkeys.Key, what string
 	if s.linkViaAgent() {
 		return errors.New("approving an SSH signature needs a link bot (DingTalk or Zulip)")
 	}
-	shown := s.shownPeriod()
+	shown := s.shownPeriod(approval.SSH)
 	until := "this one signature"
 	if k.Policy == sshkeys.Ask {
 		end := time.Now().Add(s.cfg.Security.AuthorizationTTL())
-		if p, err := approval.Load(s.vault); err == nil && p.Active(time.Now()) {
+		if p, err := approval.Load(s.vault, approval.SSH); err == nil && p.Active(time.Now()) {
 			end = p.End
 		}
 		until = "signatures by this key until " + end.Local().Format("2006-01-02 15:04 MST") + ", by any program of your user"
@@ -176,7 +176,7 @@ func (s *Server) askSSH(ctx context.Context, c *core, k sshkeys.Key, what string
 		return nil
 	}
 	now := time.Now()
-	if outlasted(s.vault, shown, now) {
+	if outlasted(s.vault, approval.SSH, shown, now) {
 		return errors.New("the approval period ended while the question was open; try again")
 	}
 	_, err := sshkeys.Approve(s.vault, k.Name, k.Fingerprint, now, s.cfg.Security.AuthorizationTTL())
@@ -247,6 +247,13 @@ func (s *Server) Sign(ctx context.Context, blob, data []byte, from sshagent.Call
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", errSSHRefused, err)
 	}
+	mode, err := approval.ModeOf(s.vault, approval.SSH)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", errSSHRefused, err)
+	}
+	if mode == approval.AlwaysAsk {
+		k.Policy = sshkeys.AlwaysAsk // the stricter of the two: not even a key set to allow signs unasked
+	}
 	kind, detail := sshagent.Purpose(data)
 	event := audit.Event{Event: "ssh_sign", Site: k.Name, Result: "ok", Arguments: map[string]any{
 		"fingerprint": k.Fingerprint, "kind": kind, "detail": detail, "program": from.Program, "pid": from.PID, "policy": string(k.Policy)}}
@@ -294,7 +301,7 @@ func (s *Server) sshKeyList(_ context.Context, _ *mcp.CallToolRequest, _ Empty) 
 		out.Keys = append(out.Keys, SSHKeyInfo{Name: k.Name, Type: k.Type, Policy: string(k.Policy), Fingerprint: k.Fingerprint,
 			PublicKey: k.AuthorizedKey(), Approved: k.Approved})
 	}
-	if p, err := approval.Load(s.vault); err == nil && p.Active(time.Now()) {
+	if p, err := approval.Load(s.vault, approval.SSH); err == nil && p.Active(time.Now()) {
 		out.EndsAt = fmtTime(p.End)
 	}
 	return out, nil

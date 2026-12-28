@@ -240,7 +240,8 @@ func load(v *vault.Vault, name string) (*record, approval.Period, error) {
 		return nil, p, ErrNotFound
 	}
 	err := v.Transaction(func(get func(string) []byte) (map[string][]byte, error) {
-		p = approval.Decode(get(approval.Key))
+		// A period that cannot be read is no period, which approves nothing.
+		p, _ = approval.Current(get, approval.SSH)
 		var err error
 		r, err = decode(get(Prefix+name), name)
 		return nil, err
@@ -317,7 +318,7 @@ func Approve(v *vault.Vault, name, fingerprint string, t time.Time, lifetime tim
 		if k.Fingerprint != fingerprint || r.Policy != Ask {
 			return ErrChanged
 		}
-		if period, err = approval.Join(get, changes, t, lifetime); err != nil {
+		if period, err = approval.Join(approval.SSH, get, changes, t, lifetime); err != nil {
 			return err
 		}
 		r.Period = period.ID

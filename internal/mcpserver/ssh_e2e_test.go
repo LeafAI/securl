@@ -14,6 +14,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/LeafAI/securl/internal/approval"
 	"github.com/LeafAI/securl/internal/browsertest"
 	"github.com/LeafAI/securl/internal/config"
 	"github.com/LeafAI/securl/internal/mcpserver"
@@ -235,6 +236,44 @@ func TestPoliciesLockingAndRefusedRequests(t *testing.T) {
 		t.Fatalf("a locked vault offers keys: %s", list)
 	}
 	finished(t, e.sign(t, free), false)
+}
+
+func TestTheModeOfTheSSHKindOverridesALooserKeyAndEndsAlone(t *testing.T) {
+	e := setupSSH(t)
+	work, free := e.key(t, "work", sshkeys.Ask), e.key(t, "ci", sshkeys.Allow)
+	web, err := approval.JoinVault(e.v, approval.Web, time.Now(), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waiting := e.sign(t, work)
+	human(t, e.rec.wait(t, 1), e.dir, "submit", `{"confirm":"APPROVE"}`, "")
+	finished(t, waiting, true)
+	if out, bad := e.call(t, "approvals_end", map[string]any{"kind": "db"}); !bad {
+		t.Fatalf("%v", out)
+	}
+	out, bad := e.call(t, "approvals_end", map[string]any{"kind": "ssh"})
+	if bad || out["active"] != true || len(out["approved"].([]any)) != 0 || len(out["kinds"].([]any)) != 2 {
+		t.Fatalf("%v", out)
+	}
+	if p, err := approval.Load(e.v, approval.Web); err != nil || p.ID != web.ID || !p.Active(time.Now()) {
+		t.Fatalf("web ended too: %+v %v", p, err)
+	}
+	waiting = e.sign(t, work)
+	human(t, e.rec.wait(t, 2), e.dir, "reject", "{}", "ended")
+	finished(t, waiting, false)
+
+	if err := approval.SetMode(e.v, approval.SSH, approval.AlwaysAsk, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for n := 3; n <= 4; n++ {
+		waiting = e.sign(t, free)
+		msg := e.rec.wait(t, n)
+		if !strings.Contains(msg, "this one signature") {
+			t.Errorf("the message promises more: %s", msg)
+		}
+		human(t, msg, e.dir, "submit", `{"confirm":"APPROVE"}`, "")
+		finished(t, waiting, true)
+	}
 }
 
 // A real login to a real sshd, so that what the agent signs is what a server accepts.

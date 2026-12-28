@@ -56,6 +56,22 @@ func TestTheDaemonServesTheSSHAgentAndSSHEnvNamesIt(t *testing.T) {
 			t.Errorf("a locked daemon answered: %s", out)
 		}
 	}
+	// The daemon makes the socket again when its file is deleted.
+	if err := os.Remove(sock); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 200; i++ {
+		if _, err = os.Stat(sock); err == nil {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if err != nil {
+		t.Errorf("the socket was not made again: %v", err)
+	}
+	if out, err := command("approvals", "policy", "ssh", "shared"); err == nil || !strings.Contains(out, "terminal") {
+		t.Errorf("%v: %s", err, out)
+	}
 	// Without a terminal nothing that shows or changes a key runs, whatever the daemon holds.
 	if out, err := command("ssh", "list"); err == nil || !strings.Contains(out, "terminal") {
 		t.Errorf("%v: %s", err, out)

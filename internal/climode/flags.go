@@ -42,7 +42,11 @@ type command struct {
 	words             int    // how many words name it: 1 for `request`, 2 for `session open`
 	fields            []field
 	byFlag            map[string]*field
+	bare              *field // the one value that may be given without its flag
 }
+
+// bareValue names the field of a tool that is also taken without its flag: `approvals end ssh`.
+var bareValue = map[string]string{"approvals_end": "kind"}
 
 func newCommand(tool, title, desc string, schema *jsonschema.Schema) (*command, error) {
 	c := &command{tool: tool, title: title, desc: desc, byFlag: map[string]*field{}}
@@ -68,6 +72,9 @@ func newCommand(tool, title, desc string, schema *jsonschema.Schema) (*command, 
 	}
 	for i := range c.fields {
 		c.byFlag[c.fields[i].flag] = &c.fields[i]
+		if c.fields[i].name == bareValue[tool] {
+			c.bare = &c.fields[i]
+		}
 	}
 	return c, nil
 }
@@ -120,6 +127,13 @@ func (c *command) parse(args []string, stdin io.Reader) (map[string]any, error) 
 	out := map[string]any{}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
+		if c.bare != nil && !strings.HasPrefix(a, "-") {
+			if _, given := out[c.bare.name]; given {
+				return nil, fmt.Errorf("unexpected argument %q (--%s is given already)", a, c.bare.flag)
+			}
+			out[c.bare.name] = a
+			continue
+		}
 		if !strings.HasPrefix(a, "--") || a == "--" {
 			return nil, fmt.Errorf("unexpected argument %q (every value is given with a --flag; see --help)", a)
 		}
@@ -273,6 +287,9 @@ func (c *command) help() string {
 			line += " string  (repeat it: once for each item, in order)"
 		case kStrMap, kMultiMap:
 			line = "  --" + strings.TrimSuffix(f.flag, "s") + " name=value"
+		}
+		if c.bare != nil && c.bare.name == f.name {
+			line += "  (--" + f.flag + " may be left out)"
 		}
 		if f.required {
 			line += "  (required)"

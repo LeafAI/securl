@@ -146,10 +146,11 @@ ssh-add -L
 ```
 
 A program that asks for a signature waits while you are sent a link; type `APPROVE` on the page, or press Reject. With the
-policy `ask` (the default) the key then signs until the approvals expire (`securl approvals status`), for **any** program of
+policy `ask` (the default) the key then signs until the SSH approvals expire (`securl approvals status`), for **any** program of
 your user; `always-ask` asks every time; `allow` never asks. Use `always-ask` for keys to hosts that matter. The usual limits
 on how often a person is asked apply. Approval needs a DingTalk or Zulip link bot. The agent lists keys and signs, and does
-nothing else: it serves no password, token or code.
+nothing else: it serves no password, token or code. The daemon removes its sockets when it stops, and makes one again if its file
+is deleted while it runs; `securl approvals status` says whether the SSH socket can be reached.
 
 ## Build one platform on GitHub
 
@@ -379,15 +380,20 @@ the website challenges. Renewal never extends the grant. After the authorized du
 cannot be used until the human approves again. The grant survives server restarts, but the existing
 vault-unlock rules still apply. Each site is approved by name, even when sites share a password.
 
-All approvals expire together. The first approval starts a period (24 hours by default,
+Website approvals expire together. The first approval starts a period (24 hours by default,
 `security.credential_authorization_ttl`), everything approved while it runs ends when it ends, and the next approval
 after that starts a new one. A login you type is an approval too, whether or not you save the credentials, so no website
 session is used after the period ends. An approval given late in a period lasts only for what is left of it, which is what
-the page shows. `securl approvals status` says when it ends and which sites are approved, and `securl approvals end` ends
-it at once. Database, Redis, chat and other tool credentials have no approval that expires.
+the page shows. `securl approvals status` says when it ends and what is approved, and `securl approvals end` ends
+every approval at once; `securl approvals end web` and `securl approvals end ssh` end one kind. Database, Redis, chat and other tool credentials have no approval that expires.
 
 After an upgrade from a version without this, the first unlock ends the period at the earliest time any approval you had
 would have ended: some end sooner, once, and none lasts longer than you agreed to.
+
+SSH keys are a second kind of approval, with a period of their own. `securl approvals policy <web|ssh> <mode>` changes how a
+kind lasts: `separate` (its own period, the default for `ssh`), `shared` (one period with every other shared kind, the default
+for `web`), or `always-ask` (every signature is asked for; `ssh` only). It asks for the vault passphrase in a terminal, and
+ends the approvals of that kind. For a key, the stricter of this mode and the key's own policy counts.
 
 Supported drivers include GitLab, Archery, Jenkins, Kibana, KubeSphere, Nightingale, configured generic
 websites and configured OAuth2 websites using GitLab as the identity provider. Password-only sites need no
@@ -754,7 +760,7 @@ securl archery run-sql --url https://archery.corp.example --instance x --databas
 ```
 
 - Every command, by the tool it runs: `securl session open|wait|list|close`, `securl site list`, `securl request`, `securl db
-  targets|query|exec`, `securl telegram targets|send|read`, `securl zulip targets|send|read`, `securl dingtalk targets|send`, `securl redis targets|query|exec`, `securl rocketmq targets|read`, `securl approvals status|end`, `securl ssh key-list` and `securl archery instances|groups|query|run-sql|wait|workflow-status|cancel`. `securl session close`
+  targets|query|exec`, `securl telegram targets|send|read`, `securl zulip targets|send|read`, `securl dingtalk targets|send`, `securl redis targets|query|exec`, `securl rocketmq targets|read`, `securl approvals status|end|policy`, `securl ssh key-list` and `securl archery instances|groups|query|run-sql|wait|workflow-status|cancel`. `securl session close`
   asks a person to confirm and waits for them. The flags of a command are `securl <group> <command> --help`. Besides the
   tools: `securl ssh generate|import|export|policy|delete|list|public|env`, `securl vault init|status|passwd|migrate`, `securl unlock`, `securl daemon` (and `status`, `install`, `uninstall`),
   `securl doctor`, `securl config ...`, `securl page [dir]` (write the login page to a directory, to host it yourself),
