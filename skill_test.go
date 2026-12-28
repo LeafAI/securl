@@ -75,7 +75,7 @@ func TestEverySecurlCommandInTheSkillExists(t *testing.T) {
 		"approvals": {"status": true, "end": true, "policy": true},
 		"ssh":       {"key-list": true, "env": true, "generate": true, "import": true, "export": true, "list": true, "public": true, "policy": true, "delete": true},
 		"telegram":  {"targets": true, "send": true, "read": true},
-		"zulip":     {"targets": true, "send": true, "read": true},
+		"zulip":     {"targets": true, "send": true, "read": true, "follow": true},
 		"redis":     {"targets": true, "query": true, "exec": true},
 		"rocketmq":  {"targets": true, "read": true},
 		"site":      {"list": true},

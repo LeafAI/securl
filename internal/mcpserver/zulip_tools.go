@@ -37,9 +37,30 @@ var zulipMention = regexp.MustCompile(`@_?\*`)
 type zulipServers struct {
 	mu     sync.Mutex
 	window map[string]*slidewindow.Window
+	self   map[string]int64 // who the bot is, which its key says
 }
 
-func newZulipServers() *zulipServers { return &zulipServers{window: map[string]*slidewindow.Window{}} }
+func newZulipServers() *zulipServers {
+	return &zulipServers{window: map[string]*slidewindow.Window{}, self: map[string]int64{}}
+}
+
+// selfID is the user id of the bot, or 0 when the server does not say. A name would not do: anybody can take one.
+func (z *zulipServers) selfID(ctx context.Context, c *zlCall) int64 {
+	z.mu.Lock()
+	id := z.self[c.srv.Name]
+	z.mu.Unlock()
+	if id != 0 {
+		return id
+	}
+	me, err := c.client.Me(ctx)
+	if err != nil {
+		return 0
+	}
+	z.mu.Lock()
+	z.self[c.srv.Name] = me.ID
+	z.mu.Unlock()
+	return me.ID
+}
 
 func (z *zulipServers) windowFor(srv config.Zulip) *slidewindow.Window {
 	z.mu.Lock()
@@ -237,6 +258,13 @@ func (s *Server) doZulipRead(ctx context.Context, in ZulipReadInput) (any, *Tool
 		e.Hint = "Only the owner can change that, in the securl configuration."
 		return nil, e
 	}
+	read := func(r zulip.ReadResult) ZulipReadOutput {
+		var self int64
+		if len(r.Messages) > 0 {
+			self = c.k.zulip.selfID(ctx, c)
+		}
+		return zulipReadOutput(r, self)
+	}
 	limit := in.Limit
 	if limit == 0 {
 		limit = c.srv.ReadMessages()
@@ -256,7 +284,7 @@ func (s *Server) doZulipRead(ctx context.Context, in ZulipReadInput) (any, *Tool
 		if err != nil {
 			return nil, s.zulipErr(c, err)
 		}
-		return zulipReadOutput(got), nil
+		return read(got), nil
 	}
 	if target == 0 {
 		target = 1
@@ -279,16 +307,20 @@ func (s *Server) doZulipRead(ctx context.Context, in ZulipReadInput) (any, *Tool
 		}
 		last = got
 		if len(got.Messages) >= target {
-			return zulipReadOutput(got), nil
+			return read(got), nil
 		}
 	}
 	deadline := time.Now().Add(wait)
-	for {
+	for polls := 0; ; polls++ {
 		left := time.Until(deadline)
 		if left <= 0 {
-			return zulipReadOutput(last), nil
+			return read(last), nil
 		}
+		// Zulip counts what a bot asks per minute, and a follower waits all day: after a few quiet polls they are further apart.
 		step := zulipPollInterval
+		if polls >= 5 {
+			step *= 3
+		}
 		if step > left {
 			step = left
 		}
@@ -296,7 +328,7 @@ func (s *Server) doZulipRead(ctx context.Context, in ZulipReadInput) (any, *Tool
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return zulipReadOutput(last), nil
+			return read(last), nil
 		case <-timer.C:
 		}
 		got, err := c.client.Read(ctx, zulip.ReadQuery{Channel: c.channel.Channel, Topic: in.Topic, Limit: limit, AfterID: afterID})
@@ -305,12 +337,12 @@ func (s *Server) doZulipRead(ctx context.Context, in ZulipReadInput) (any, *Tool
 		}
 		last = got
 		if len(got.Messages) >= target {
-			return zulipReadOutput(got), nil
+			return read(got), nil
 		}
 	}
 }
 
-func zulipReadOutput(r zulip.ReadResult) ZulipReadOutput {
+func zulipReadOutput(r zulip.ReadResult, self int64) ZulipReadOutput {
 	out := ZulipReadOutput{Untrusted: "true", Notice: zulipReadNotice, Count: len(r.Messages), More: r.More, Messages: []ZulipMessage{}}
 	for _, m := range r.Messages {
 		text, cut := m.Content, false
@@ -318,7 +350,7 @@ func zulipReadOutput(r zulip.ReadResult) ZulipReadOutput {
 			text, cut = string(rs[:maxMessageRunes]), true
 		}
 		out.Messages = append(out.Messages, ZulipMessage{MessageID: m.ID, Topic: cleanLine(m.Topic, 60), From: cleanLine(m.SenderName, maxSenderRunes),
-			Time: m.At.Format(time.RFC3339), Text: text, Truncated: cut})
+			Time: m.At.Format(time.RFC3339), Text: text, Truncated: cut, Own: self != 0 && m.SenderID == self})
 	}
 	return out
 }
