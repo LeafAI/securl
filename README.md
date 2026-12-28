@@ -76,7 +76,8 @@ securl version
   The first time, run `securl vault init` (you choose the passphrase) and `securl config init`; then `securl unlock` sends you a link
   and you type the passphrase on its page. Once you unlock it, every process of your account can use your sessions through the
   daemon (never a credential) until it locks again. `vault.idle_lock` sets how long that is (`securl config set vault.idle_lock 30m`);
-  without it the vault stays open until the daemon stops. The daemon's own log is `~/Library/Logs/securl-daemon.log`.
+  without it the vault stays open until the daemon stops. The daemon's own log is `~/Library/Logs/securl-daemon.log`,
+  and macOS has a copy: see [Logs](#logs).
 - **If the daemon is killed** (`pkill securl`, a task manager, a crash), launchd starts it again within about 30 seconds, with its
   vault locked: `securl unlock` opens it. To stop it for good, use `sudo securl daemon uninstall`.
 - To remove securl: `sudo securl daemon uninstall` (no user gets a daemon at login any more, and yours is stopped), then
@@ -221,6 +222,18 @@ securl unlock
 The interactive setup is described below under "First run"; do not repeat it for an existing installation. A daemon
 loads its configuration at startup, so changes require an intentional restart, which locks the vault again. Unlock
 only on the page sent by DingTalk or Zulip (or the configured agent-delivered link), never by putting a password in a command.
+
+### Logs
+
+| | Where | Read it with |
+|---|---|---|
+| Linux service | journald | `journalctl --user -u securl -f` |
+| macOS login agent | `~/Library/Logs/securl-daemon.log` | `tail -F ~/Library/Logs/securl-daemon.log` |
+| | the unified log, also in Console.app | `log stream --predicate 'process == "logger" AND eventMessage BEGINSWITH "securl"'` |
+
+On macOS the file is the complete one. It is for you only; at 10 MB it is set aside as `securl-daemon.log.1`, and two of those are
+kept. The copy goes through `/usr/bin/logger`, so it is under that name, and administrators of the Mac can read it: it has the
+names of sites and keys, never a credential. The audit log is a separate file and is never moved or removed.
 
 ### Linux service status and troubleshooting
 

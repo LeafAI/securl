@@ -526,7 +526,7 @@ func (s *Server) awaitClose(ctx context.Context, mreq *mcp.CallToolRequest, r *c
 	defer tick.Stop()
 	timer := time.NewTimer(max)
 	defer timer.Stop()
-	var n float64
+	var n progress
 	var fresh <-chan time.Time
 	if f.ViaAgent() {
 		lt := time.NewTicker(50 * time.Millisecond)

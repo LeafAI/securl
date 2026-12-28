@@ -476,8 +476,18 @@ func toolError(e *ToolError) *mcp.CallToolResult {
 // observer is told about every finished tool call (for the audit log).
 type observer func(tool string, req *mcp.CallToolRequest, in, out any, terr *ToolError, took time.Duration)
 
-func (s *Server) progress(ctx context.Context, req *mcp.CallToolRequest, n *float64, msg string) {
-	s.log("%s", msg)
+// progress is what one tool call has said while it waits.
+type progress struct {
+	n    float64
+	last string
+}
+
+// progress tells the client that the call is alive. The log gets a message once and not every time it is repeated.
+func (s *Server) progress(ctx context.Context, req *mcp.CallToolRequest, p *progress, msg string) {
+	if msg != p.last {
+		s.log("%s", msg)
+		p.last = msg
+	}
 	if req == nil || req.Params == nil || req.Session == nil {
 		return
 	}
@@ -485,8 +495,8 @@ func (s *Server) progress(ctx context.Context, req *mcp.CallToolRequest, n *floa
 	if tok == nil {
 		return
 	}
-	*n++
-	req.Session.NotifyProgress(ctx, &mcp.ProgressNotificationParams{ProgressToken: tok, Progress: *n, Message: msg})
+	p.n++
+	req.Session.NotifyProgress(ctx, &mcp.ProgressNotificationParams{ProgressToken: tok, Progress: p.n, Message: msg})
 }
 
 func (s *Server) maxBlock(override int) time.Duration {
