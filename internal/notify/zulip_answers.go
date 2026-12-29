@@ -85,7 +85,11 @@ func (a *ZulipAnswers) Listen(ctx context.Context, topic string, take func(answe
 		for _, m := range res.Messages {
 			after = max(after, m.ID)
 			if b := answerIn(m.Content); b != nil && take(b) {
-				if err := a.client.Delete(ctx, m.ID); err != nil {
+				// Taking the answer ends the round, and ctx with it.
+				dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+				err := a.client.Delete(dctx, m.ID)
+				cancel()
+				if err != nil {
 					a.log("answers: the encrypted answer stays in the channel: Zulip did not let the bot delete it (%v)", err)
 				}
 				return

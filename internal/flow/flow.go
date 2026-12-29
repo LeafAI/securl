@@ -205,6 +205,8 @@ type Flow struct {
 	rounds int
 	fetch  bool   // the answers are fetched (Config.Answers): there is no tunnel, and the page cannot ask how it ended
 	lastly string // the step that was answered last
+	// listening is the fetching of answers, which cleans up after itself once it has one.
+	listening sync.WaitGroup
 
 	closeOnce sync.Once
 	closed    chan struct{} // closed when the tunnel and the API server are shut down
@@ -754,7 +756,9 @@ func (f *Flow) askRound(ctx context.Context, mode string, fields []site.Field, a
 	go func() { s, err := round.Wait(wctx); ch <- res{s, err} }()
 	var tunnelGone <-chan struct{}
 	if f.fetch {
-		go f.m.cfg.Answers.Listen(wctx, round.Token, func(b []byte) bool { return f.srv.Take(round, b) })
+		f.listening.Go(func() {
+			f.m.cfg.Answers.Listen(wctx, round.Token, func(b []byte) bool { return f.srv.Take(round, b) })
+		})
 	} else {
 		tunnelGone = f.tn.Done()
 	}
@@ -865,6 +869,7 @@ func (f *Flow) finish(sess *site.Session, err error) {
 	}
 	close(f.done)
 	if f.srv == nil && f.tn == nil {
+		f.shutdown() // nothing to close, but Drain waits to be told so
 		return
 	}
 	if f.fetch {
@@ -872,6 +877,7 @@ func (f *Flow) finish(sess *site.Session, err error) {
 			if listening && f.lastly != "" {
 				f.tellOutcome()
 			}
+			f.listening.Wait() // a process that is about to exit waits for shutdown (see Drain)
 			f.shutdown()
 		}()
 		return

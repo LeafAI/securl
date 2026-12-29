@@ -281,6 +281,7 @@ func (s *Server) Drain(limit time.Duration) {
 	s.mu.Lock()
 	c := s.core
 	s.mu.Unlock()
+	s.unlocker.mgr.Drain(limit)
 	if c != nil {
 		c.mgr.Drain(limit)
 		c.closer.mgr.Drain(limit)

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/LeafAI/securl/internal/browsertest"
 	"github.com/LeafAI/securl/internal/config"
@@ -187,6 +188,7 @@ func TestAnswersComeBackThroughZulip(t *testing.T) {
 	if last := c.dms.wait(t, 3); !strings.Contains(last, "**Vault unlock**: done.") {
 		t.Errorf("the person is told how it ended: %s", last)
 	}
+	e.app.Drain(15 * time.Second)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.deleted != 2 || len(c.posted) != 2 {
