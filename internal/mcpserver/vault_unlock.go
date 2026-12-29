@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -33,6 +34,7 @@ type unlocker struct {
 	mgr   *flow.Manager
 	guard *unlockguard.Guard
 	base  *url.URL
+	typed sync.Mutex // one typed passphrase is tried at a time, so that many at once cannot outrun the guard
 }
 
 func newUnlocker(s *Server) *unlocker {
@@ -99,6 +101,34 @@ func (d unlockDriver) Login(ctx context.Context, _ *url.URL, ask site.Asker, _ *
 		}
 	}
 	return nil, fmt.Errorf("%w: %d wrong passphrases in one request", site.ErrBadCredentials, maxUnlockTries)
+}
+
+// UnlockTyped opens the vault with a passphrase that a person typed at a terminal, under the same limits as the page. An unlock that
+// waits for the page is ended: its link has nothing left to open.
+func (s *Server) UnlockTyped(passphrase string) error {
+	u := s.unlocker
+	u.typed.Lock()
+	defer u.typed.Unlock()
+	if s.vault.State() == vault.Unlocked {
+		return nil
+	}
+	if err := u.guard.Allow(); err != nil {
+		s.audit.Record(audit.Event{Event: "vault_unlock_rate_limited", Result: err.Error(), Delivery: "terminal"})
+		return err
+	}
+	result := "failed"
+	err := s.UnlockWith(passphrase)
+	switch {
+	case err == nil:
+		u.guard.Succeeded()
+		u.mgr.CancelBase(site.Key(u.base))
+		result = "ok"
+	case errors.Is(err, vault.ErrWrongPassphrase):
+		u.guard.Failed()
+		result = "wrong_passphrase"
+	}
+	s.audit.Record(audit.Event{Event: "vault_unlock", Result: result, Delivery: "terminal"})
+	return err
 }
 
 // vaultStatus reports the vault. It needs no unlock and shows nothing secret.

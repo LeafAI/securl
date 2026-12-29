@@ -37,7 +37,9 @@ type Env struct {
 	// Secret reads one line without echo. It is set only when standard input is a terminal: it is the one and only way
 	// this program reads the vault passphrase locally. With no terminal the vault is opened remotely, like for an agent.
 	Secret func() (string, error)
-	Server mcpserver.Options
+	// TypeHere makes unlock ask on the terminal, without trying a link (--terminal).
+	TypeHere bool
+	Server   mcpserver.Options
 	// NoDaemon makes the command run in its own process even when a daemon is running (--no-daemon).
 	NoDaemon bool
 	// AfterConnect, when set, is called once the command is connected to its backend: a test uses it to make the daemon go

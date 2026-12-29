@@ -5,6 +5,7 @@ package climode
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,8 @@ import (
 	"time"
 
 	"github.com/LeafAI/securl/internal/browsertest"
+	"github.com/LeafAI/securl/internal/daemon"
+	"github.com/LeafAI/securl/internal/flow"
 	"github.com/LeafAI/securl/internal/vault"
 	"github.com/LeafAI/securl/internal/web"
 )
@@ -24,6 +27,7 @@ func (r *rig) unlock(t *testing.T) int {
 	env.NoDaemon = r.noDaemon || r.cfg.Daemon.Socket == ""
 	env.Err = &syncWriter{w: &r.errOut}
 	env.DaemonHandshake = r.handshake
+	env.TypeHere = r.typeHere
 	if r.secret != nil {
 		env.Secret = func() (string, error) { r.asked++; return r.secret() }
 	}
@@ -157,8 +161,8 @@ func TestUnlockSaysWhatItIsWaitingForOnStderrAndKeepsStdoutForTheAnswer(t *testi
 	sock, _ := r.startDaemon(t)
 	r.viaDaemon(sock)
 	r.unlock(t)
-	if !strings.Contains(r.errOut.String(), "asking the person") || !strings.Contains(r.errOut.String(), "nothing is typed here") {
-		t.Errorf("the terminal says, before it waits, what it waits for and that nothing is typed here:\n%s", r.errOut.String())
+	if !strings.Contains(r.errOut.String(), "asking the person") || !strings.Contains(r.errOut.String(), "on its page") {
+		t.Errorf("the terminal says, before it waits, what it waits for and where to type:\n%s", r.errOut.String())
 	}
 	if r.out.Len() > 0 {
 		var m map[string]any
@@ -276,5 +280,76 @@ func TestInterruptingUnlockWhileWaitingExitsWithTheCodeForPendingAndLeavesTheVau
 	}
 	if r.vault.State() != vault.Locked {
 		t.Error("an interrupted unlock must leave the vault shut")
+	}
+}
+
+type noTunnels struct{}
+
+func (noTunnels) Start(context.Context, int) (flow.Tunnel, error) {
+	return nil, errors.New("no provider worked")
+}
+
+// With no tunnel no link can reach anybody, and a person who sits at the terminal can type there.
+func TestUnlockAsksOnTheTerminalOnlyWhenNoTunnelWorks(t *testing.T) {
+	r := newRig(t, true)
+	rec := r.withRobot()
+	r.server.Tunnels = noTunnels{}
+	sock, _ := r.startDaemon(t)
+	r.viaDaemon(sock)
+
+	if code := r.unlock(t); code != exitToolError || r.vault.State() != vault.Locked {
+		t.Fatalf("with no terminal nothing can be typed: exit %d, %s", code, r.errOut.String())
+	}
+	r.secret = func() (string, error) {
+		if r.asked == 1 {
+			return "not the passphrase at all", nil
+		}
+		return testPass, nil
+	}
+	if code := r.unlock(t); code != 0 || r.vault.State() != vault.Unlocked {
+		t.Fatalf("exit %d: %s", code, r.errOut.String())
+	}
+	if r.asked != 2 || rec.count() != 0 {
+		t.Errorf("asked %d times, %d messages", r.asked, rec.count())
+	}
+	if !strings.Contains(r.out.String(), "unlocked") || strings.Contains(r.out.String()+r.errOut.String(), testPass) {
+		t.Errorf("output: %s%s", r.out.String(), r.errOut.String())
+	}
+}
+
+func TestUnlockHereNeedsATerminalAndSendsNoLink(t *testing.T) {
+	r := newRig(t, true)
+	rec := r.withRobot()
+	sock, _ := r.startDaemon(t)
+	r.viaDaemon(sock)
+	r.typeHere = true
+	if code := r.unlock(t); code != exitUsage || r.vault.State() != vault.Locked {
+		t.Fatalf("with no terminal: exit %d", code)
+	}
+	r.secret = func() (string, error) { return testPass, nil }
+	if code := r.unlock(t); code != 0 || r.vault.State() != vault.Unlocked || rec.count() != 0 {
+		t.Fatalf("exit %d, %d messages: %s", code, rec.count(), r.errOut.String())
+	}
+	if r.unlock(t); r.asked != 1 {
+		t.Error("an open vault asks nobody")
+	}
+}
+
+func TestTypedPassphrasesAreSlowedDownLikeThoseOfThePage(t *testing.T) {
+	r := newRig(t, true)
+	r.withRobot()
+	sock, app := r.startDaemon(t)
+	r.viaDaemon(sock)
+	for i := 0; ; i++ {
+		err := daemon.Unlock(context.Background(), sock, "a wrong passphrase of some length")
+		if err != nil && !errors.Is(err, daemon.ErrWrongPassphrase) {
+			break // limited
+		}
+		if i > 20 {
+			t.Fatal("wrong passphrases can be tried without end")
+		}
+	}
+	if err := app.UnlockTyped(testPass); err == nil || r.vault.State() != vault.Locked {
+		t.Error("the right one is not taken either while the limit holds")
 	}
 }

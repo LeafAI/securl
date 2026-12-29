@@ -251,7 +251,7 @@ func TestLoadRejectsUnknownKeysAndSaysWhichOne(t *testing.T) {
 
 func TestLoadAcceptsEveryKeyTheWizardWrites(t *testing.T) {
 	full := `dingtalk: {webhook: "https://x", secret: s, keyword: k, at_mobiles: ["1"]}
-tunnel: {order: [pinggy], timeout: 1m, providers: [{name: n, command: c, url: u, url_regex: r}]}
+tunnel: {order: [pinggy], timeout: 1m, proxy: "http://127.0.0.1:1080", providers: [{name: n, command: c, url: u, url_regex: r}]}
 keys: {dir: d, max_uses: 2, max_age: 1h}
 web: {page_url: "https://p", ttl: 5m}
 mcp: {max_block_seconds: 20}

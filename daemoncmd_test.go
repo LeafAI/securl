@@ -215,7 +215,7 @@ func TestSecurlUnlockHelpAndStrayArguments(t *testing.T) {
 	cfg := filepath.Join(dir, "config.yaml")
 	os.WriteFile(cfg, nil, 0o600)
 	out, _, code := runBinary(t, cfg, "unlock", "--help")
-	if code != 0 || !strings.Contains(out, "usage: securl unlock") || !strings.Contains(out, "never here") {
+	if code != 0 || !strings.Contains(out, "usage: securl unlock") || !strings.Contains(out, "never from a pipe") {
 		t.Errorf("help: %q (exit %d)", out, code)
 	}
 	_, errOut, code := runBinary(t, cfg, "unlock", "now", "-config", cfg)

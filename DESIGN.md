@@ -439,8 +439,9 @@ MCP registration: `claude mcp add login -- login`.
   the MCP server an agent talks to. With `securl daemon` the vault stays open in a long-running process, and **every process of
   the same user can call its tools** over the socket: an agent's shell, a script, a build step, malware running as that user.
   They get what any MCP client gets (sessions used on the owner's behalf, within the request policies, limits and audit), and
-  none of them gets a credential. What they do **not** get is a way in while the daemon is locked: the passphrase never crosses
-  the socket (a command asks the person by link, as an agent does), and no tool takes one. What bounds the exposure:
+  none of them gets a credential. What they do **not** get is a way in while the daemon is locked: no tool takes the
+  passphrase. It crosses the socket only when no tunnel works and a person typed it at a terminal, in an exchange beside MCP;
+  guesses made that way are slowed down like those of the page. What bounds the exposure:
   - the socket is a Unix socket made `0600` in a directory only the user can write (and refused otherwise), with the kernel's
     own report of the peer's user checked on every connection (`SO_PEERCRED` on Linux, `LOCAL_PEERCRED` on macOS); a TCP port
     is not used because any user of the machine, and any web page, could reach it;

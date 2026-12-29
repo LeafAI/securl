@@ -31,6 +31,7 @@ type rig struct {
 	secret func() (string, error) // nil: not a terminal
 	asked  int                    // how many times the passphrase was asked for
 
+	typeHere     bool          // unlock --terminal
 	noDaemon     bool          // --no-daemon
 	handshake    time.Duration // how long to wait for a daemon's answer to the handshake (0: the default)
 	afterConnect func()        // called once a command has connected to its backend, before it calls the tool

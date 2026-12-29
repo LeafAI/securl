@@ -120,6 +120,7 @@ func TestMapsAndListsAndNestedOptions(t *testing.T) {
 		"roots.elk.corp.example":                    "https://elk.corp.example/kibana",
 		"site_options.gitlab.login_method":          "ldap",
 		"security.allowed_hosts":                    "*.corp.example, 10.0.0.1",
+		"tunnel.proxy":                              "socks5://127.0.0.1:1080",
 		"tunnel.order":                              "pinggy,serveo",
 		"archery.allow_ddl":                         "false",
 		"dingtalk.at_mobiles":                       "13800000000",

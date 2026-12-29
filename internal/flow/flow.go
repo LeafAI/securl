@@ -456,9 +456,12 @@ func (f *Flow) openTunnel(ctx context.Context, port int) (Tunnel, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%w: %v", ErrTunnel, err)
 		}
-		if err := f.probeTunnel(ctx, tn.PublicURL()); err != nil {
+		if err := f.probeTunnel(ctx, tn); err != nil {
 			f.logf("tunnel %s does not carry traffic (%v); replacing it", tn.PublicURL(), err)
 			tn.Close()
+			if ctx.Err() == nil {
+				markFailed(tn)
+			}
 			last = err
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
@@ -484,14 +487,31 @@ func providerOf(tn Tunnel) string {
 // probeTunnel asks the tunnel's public address for a path that does not exist. Our API answers that with 404; a dead
 // route is answered by the provider itself (502, 503, 530...) or not at all. Anything but a 404 means the tunnel does
 // not reach this server.
-func (f *Flow) probeTunnel(ctx context.Context, publicURL string) error {
+//
+// With a proxy the address is tried through it, and then directly: a network that blocks the provider says nothing about the
+// tunnel, and the address of the owner's own server may be one that only this network knows.
+func (f *Flow) probeTunnel(ctx context.Context, tn Tunnel) error {
+	if p, ok := tn.(interface{ Proxy() *url.URL }); ok && p.Proxy() != nil {
+		via := http.DefaultTransport.(*http.Transport).Clone()
+		via.Proxy = http.ProxyURL(p.Proxy())
+		defer via.CloseIdleConnections()
+		err := f.probe(ctx, via, tn.PublicURL())
+		if err == nil || f.probe(ctx, nil, tn.PublicURL()) == nil {
+			return nil
+		}
+		return err
+	}
+	return f.probe(ctx, nil, tn.PublicURL())
+}
+
+func (f *Flow) probe(ctx context.Context, via http.RoundTripper, publicURL string) error {
 	pctx, cancel := context.WithTimeout(ctx, f.m.cfg.ProbeTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(pctx, http.MethodGet, strings.TrimRight(publicURL, "/")+"/tunnel-check", nil)
 	if err != nil {
 		return err
 	}
-	resp, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
+	resp, err := (&http.Client{Transport: via, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
 	if err != nil {
 		return err
 	}
@@ -528,9 +548,17 @@ func (f *Flow) tunnelDown() bool {
 	}
 }
 
+// markFailed tells a tunnel that wants to know that it did not work, so that another provider is tried first the next time.
+func markFailed(tn Tunnel) {
+	if t, ok := tn.(interface{ Failed() }); ok {
+		t.Failed()
+	}
+}
+
 // restartTunnel replaces a dead tunnel; the API server (and its tokens) stay the same.
 func (f *Flow) restartTunnel(ctx context.Context) error {
 	f.tn.Close()
+	markFailed(f.tn)
 	tn, err := f.openTunnel(ctx, f.port)
 	if err != nil {
 		return fmt.Errorf("%w: restart failed: %v", ErrTunnel, err)
@@ -693,7 +721,7 @@ func (f *Flow) askRound(ctx context.Context, mode string, fields []site.Field, a
 		case <-check.C:
 			// The ssh process can be alive while the provider has dropped the public name: the person's link would
 			// answer 502 and nothing would notice. Two misses in a row (one is a hiccup) replace the tunnel.
-			if f.probeTunnel(wctx, f.tn.PublicURL()) == nil {
+			if f.probeTunnel(wctx, f.tn) == nil {
 				missed = 0
 				continue
 			}
@@ -712,6 +740,7 @@ func (f *Flow) askRound(ctx context.Context, mode string, fields []site.Field, a
 			if err := send(replacementNote); err != nil {
 				return nil, err
 			}
+			f.logf("a replacement link was sent")
 		case r := <-ch:
 			if r.err != nil {
 				if ctx.Err() != nil {
@@ -743,6 +772,7 @@ func (f *Flow) askRound(ctx context.Context, mode string, fields []site.Field, a
 			if err := send(replacementNote); err != nil {
 				return nil, err
 			}
+			f.logf("a replacement link was sent")
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}

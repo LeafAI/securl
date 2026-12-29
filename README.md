@@ -630,6 +630,7 @@ dingtalk:
 tunnel:
   order: [pinggy, localhost.run, serveo, tunnl]   # ssh-j is TCP-only and is never used for the web API
   timeout: 20s
+  # proxy: http://127.0.0.1:1080                    # http or socks5: for the ssh connections of the built-in providers and the check of a tunnel
   providers:                                        # extra servers
     - name: mycorp
       command: ssh -R 0.0.0.0:{{port}}:localhost:{{port}} jump.corp.example
@@ -802,9 +803,9 @@ securl archery run-sql --url https://archery.corp.example --instance x --databas
   themselves (and say so on standard error when there is none and they run alone); `--no-daemon` makes a command run alone.
   The daemon starts locked and is opened the way an agent opens a server: the first command that needs the vault sends you the
   link, and you type the passphrase on its page. `securl unlock` does only that: it asks the running daemon to open its vault,
-  waits for you, and exits 0 when it is open (4 if nobody answered in time, 3 if there is no daemon). **The passphrase never
-  goes over the socket**, and `securl unlock` does not ask for it on the terminal either: it would have to travel over a socket
-  that every process of your user can reach, an agent's shell among them. Without a robot, set `security.link_via_agent` and the
+  waits for you, and exits 0 when it is open (4 if nobody answered in time, 3 if there is no daemon). **On a terminal, when no tunnel works,** no link can be sent, so `securl unlock` (and any command that finds the daemon locked) asks for
+  the passphrase right there, without echo. It goes to the daemon over the socket in an exchange of its own that no tool offers, under the
+  same limit on wrong ones as the page. `securl unlock --terminal` asks there at once, for a link that does not work. Without a terminal it is never read. Without a robot, set `security.link_via_agent` and the
   link is printed on the terminal.
   **What this changes:** while the daemon is unlocked, every process of your user can use its sessions through the tools
   (never a credential). The socket is `0600` in a directory only you can write, the peer's user is checked on every connection,

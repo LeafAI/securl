@@ -4,10 +4,13 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -537,23 +540,72 @@ func newTunnelStarter(cfg *config.Config, log func(string, ...any)) (flow.Tunnel
 	if err != nil {
 		return nil, err
 	}
-	return &tunnelStarter{providers: list, runner: &tunnel.Runner{Timeout: cfg.Tunnel.Timeout, Log: log}}, nil
+	proxy, err := tunnel.ParseProxy(cfg.Tunnel.Proxy)
+	if err != nil {
+		return nil, fmt.Errorf("tunnel.proxy: %w", err)
+	}
+	return &tunnelStarter{providers: list, failed: map[string]time.Time{},
+		runner: &tunnel.Runner{Timeout: cfg.Tunnel.Timeout, Log: log, Proxy: proxy}}, nil
 }
+
+// failedFor is how long a provider that did not work is tried after the others.
+const failedFor = 10 * time.Minute
 
 type tunnelStarter struct {
 	providers []*tunnel.Provider
 	runner    *tunnel.Runner
+
+	mu     sync.Mutex
+	failed map[string]time.Time // when a provider last did not work
 }
 
+// Start tries the providers one by one, those that have not failed lately first, and then the one that failed longest ago.
 func (t *tunnelStarter) Start(ctx context.Context, port int) (flow.Tunnel, error) {
-	tn, err := t.runner.Start(ctx, t.providers, port)
-	if err != nil {
-		return nil, err
+	var errs []string
+	for _, p := range t.order(time.Now()) {
+		tn, err := t.runner.Start(ctx, []*tunnel.Provider{p}, port)
+		if err == nil {
+			return tunnelAdapter{tn, t}, nil
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		t.fail(p.Name)
+		errs = append(errs, err.Error())
 	}
-	return tunnelAdapter{tn}, nil
+	return nil, errors.New(strings.Join(errs, "; "))
 }
 
-type tunnelAdapter struct{ *tunnel.Tunnel }
+func (t *tunnelStarter) order(now time.Time) []*tunnel.Provider {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	when := func(p *tunnel.Provider) time.Time {
+		if at := t.failed[p.Name]; now.Sub(at) < failedFor {
+			return at
+		}
+		return time.Time{}
+	}
+	list := slices.Clone(t.providers)
+	slices.SortStableFunc(list, func(a, b *tunnel.Provider) int { return when(a).Compare(when(b)) })
+	return list
+}
+
+func (t *tunnelStarter) fail(name string) {
+	t.mu.Lock()
+	t.failed[name] = time.Now()
+	t.mu.Unlock()
+}
+
+type tunnelAdapter struct {
+	*tunnel.Tunnel
+	from *tunnelStarter
+}
 
 func (a tunnelAdapter) PublicURL() string    { return a.URL }
 func (a tunnelAdapter) ProviderName() string { return a.Provider }
+
+// Failed is told that the tunnel was up and carried nothing.
+func (a tunnelAdapter) Failed() { a.from.fail(a.Provider) }
+
+// Proxy is what the tunnel's address can be reached through.
+func (a tunnelAdapter) Proxy() *url.URL { return a.from.runner.Proxy }

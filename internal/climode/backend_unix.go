@@ -4,6 +4,7 @@ package climode
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -20,6 +21,12 @@ func SocketPath(env Env) string {
 		return s
 	}
 	return daemon.DefaultSocket(os.Getenv, os.Getuid())
+}
+
+// unlockTyped gives the daemon a passphrase that was typed here.
+func unlockTyped(ctx context.Context, env Env, pass string) (wrong bool, err error) {
+	err = daemon.Unlock(ctx, SocketPath(env), pass)
+	return errors.Is(err, daemon.ErrWrongPassphrase), err
 }
 
 func isNotRunning(err error) bool { return daemon.IsNotRunning(err) }

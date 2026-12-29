@@ -10,6 +10,10 @@ import (
 // SocketPath: there is no daemon on this system.
 func SocketPath(Env) string { return "" }
 
+func unlockTyped(context.Context, Env, string) (bool, error) {
+	return false, errors.New("no daemon on this system")
+}
+
 func isNotRunning(error) bool { return true }
 
 // dialDaemon: a daemon needs a Unix socket and the system's report of who is on the other end of it, which this system does

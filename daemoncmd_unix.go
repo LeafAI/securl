@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -73,12 +74,23 @@ func runDaemon(args []string) int {
 	}
 	logf("listening on %s (the vault is %s)", sock, app.VaultState())
 	sshDone := serveSSH(ctx, cfg, app, logf)
-	daemon.Serve(ctx, l, srv, daemon.Options{Log: logf})
+	daemon.Serve(ctx, l, srv, daemon.Options{Log: logf, Unlock: typedUnlock(app)})
 	sshDone()
 	app.Lock() // the passphrase is not kept past the daemon
 	app.Close()
 	logf("stopped")
 	return 0
+}
+
+// typedUnlock opens the vault with a passphrase from a terminal.
+func typedUnlock(app *mcpserver.Server) func(string) error {
+	return func(pass string) error {
+		err := app.UnlockTyped(pass)
+		if errors.Is(err, vault.ErrWrongPassphrase) {
+			return daemon.ErrWrongPassphrase
+		}
+		return err
+	}
 }
 
 // daemonStatus says whether a daemon is running on the socket, and what state its vault is in.

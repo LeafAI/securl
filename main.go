@@ -7,7 +7,7 @@
 //	securl [-config file]        serve MCP over stdio (no arguments: this is what an MCP client starts)
 //	securl serve [-config file]  the same, by name
 //	securl [serve] -daemon      the same, and the daemon's socket too, from this one process (one vault, one unlock)
-//	securl unlock                ask the person to open the vault of the running daemon (by link: no passphrase is typed here)
+//	securl unlock                ask the person to open the vault of the running daemon (by link, or here when no tunnel works)
 //	securl daemon [-config file] the long-running process the commands below talk to (securl daemon status: is it running)
 //	securl <group> <command> ... run one tool from the command line (securl session open --url ...; see securl help)
 //	securl version               print the version
@@ -32,6 +32,7 @@ import (
 
 	"github.com/LeafAI/securl/internal/config"
 	"github.com/LeafAI/securl/internal/mcpserver"
+	"github.com/LeafAI/securl/internal/tunnel"
 	"github.com/LeafAI/securl/internal/web"
 
 	_ "github.com/LeafAI/securl/internal/site/archery"
@@ -85,6 +86,14 @@ func main() {
 
 	if len(os.Args) > 2 && os.Args[1] == "approvals" && os.Args[2] == "policy" {
 		os.Exit(runApprovalsPolicy(os.Args[3:]))
+	}
+
+	if len(os.Args) == 4 && os.Args[1] == tunnel.ConnectCommand { // run by ssh, for tunnel.proxy
+		if err := tunnel.Connect(os.Args[2], os.Args[3], os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintf(os.Stderr, "securl: %v\n", err)
+			os.Exit(1)
+		}
+		return
 	}
 
 	if len(os.Args) > 1 && os.Args[1] == "unlock" {
