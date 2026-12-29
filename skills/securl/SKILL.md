@@ -634,7 +634,8 @@ is there for the next. `securl daemon status` says whether one runs. Commands us
 
 - A locked daemon is opened by link (Zulip, DingTalk, or `security.link_via_agent`): the user types the passphrase on the page.
   `securl unlock` asks for that and waits; run it when a command answered `vault_locked` and the user is at their desk.
-  **Never pass a passphrase to a command to open a daemon: there is no way to, by design.**
+  **Never pass a passphrase to a command to open a daemon.** When no tunnel works the user can type it into `securl unlock` in
+  their own terminal; you cannot: it is never read from a pipe.
 - Do not start a daemon on your own, and do not run `securl daemon install`: on a Mac it writes `/Library/LaunchAgents` and needs
   root, which is the user's to give. A daemon keeps the user's vault open for every process of their account, you included. If the
   user wants one and the package was not used, tell them to run `securl daemon`, or `sudo securl daemon install` to have launchd run

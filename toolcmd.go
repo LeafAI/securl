@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 
 	"golang.org/x/term"
@@ -31,17 +32,39 @@ func runTool(args []string) int {
 		return 3
 	}
 	env := climode.Env{Config: cfg, Vault: vault.New(cfg.Vault.Dir), In: os.Stdin, Out: os.Stdout, Err: os.Stderr, Server: mcpserver.Options{}, NoDaemon: noDaemon}
-	// The passphrase is read here and nowhere else, and only from a terminal, without echo. A pipe, an argument or an
-	// environment variable is never a source of it.
-	if term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stderr.Fd())) {
-		env.Secret = func() (string, error) {
-			b, err := term.ReadPassword(int(os.Stdin.Fd()))
-			return string(b), err
-		}
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	env.Secret = typedPassphrase(ctx)
 	return climode.Run(ctx, args, env)
+}
+
+// typedPassphrase reads a line without echo, or is nil when there is no terminal to read it from. The passphrase is read here and
+// nowhere else: a pipe, an argument or an environment variable is never a source of it.
+func typedPassphrase(ctx context.Context) func() (string, error) {
+	fd := int(os.Stdin.Fd())
+	if !term.IsTerminal(fd) || !term.IsTerminal(int(os.Stderr.Fd())) {
+		return nil
+	}
+	return func() (string, error) {
+		before, err := term.GetState(fd)
+		if err != nil {
+			return "", err
+		}
+		type line struct {
+			text []byte
+			err  error
+		}
+		got := make(chan line, 1)
+		go func() { b, err := term.ReadPassword(fd); got <- line{b, err} }()
+		select {
+		case l := <-got:
+			return string(l.text), l.err
+		case <-ctx.Done():
+			// Interrupted: the read goes on, so the echo it has switched off is switched on here.
+			term.Restore(fd, before)
+			return "", ctx.Err()
+		}
+	}
 }
 
 // runZulipFollow runs `securl zulip follow ...`. It is no tool: a tool answers once.
@@ -59,9 +82,14 @@ func runZulipFollow(args []string) int {
 
 // runUnlock runs `securl unlock [-config file]`: the person is asked to open the running daemon's vault, by link.
 func runUnlock(args []string) int {
+	here := false
+	args = slices.DeleteFunc(slices.Clone(args), func(a string) bool {
+		here = here || a == "--terminal"
+		return a == "--terminal"
+	})
 	for _, a := range args {
 		if a == "-h" || a == "--help" || a == "-help" {
-			fmt.Println("usage: securl unlock [-config file]\n\nAsk the person to open the vault of the running daemon, and wait for them. The daemon sends a link (to DingTalk or Zulip, or to this\nterminal with security.link_via_agent); the passphrase is typed on its page, never here. Exit 0 when the vault is open,\n3 when there is no daemon, 4 when nobody answered in time.")
+			fmt.Println("usage: securl unlock [--terminal] [-config file]\n\nAsk the person to open the vault of the running daemon, and wait for them. The daemon sends a link (to DingTalk or Zulip, or to this\nterminal with security.link_via_agent); the passphrase is typed on its page. When no tunnel works, so that no link can be sent, it is asked\nfor here, on a terminal only: never from a pipe. --terminal asks here at once, without a link. Exit 0 when the vault is open,\n3 when there is no daemon, 4 when nobody answered in time.")
 			return 0
 		}
 	}
@@ -84,5 +112,5 @@ func runUnlock(args []string) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return climode.Unlock(ctx, climode.Env{Config: cfg, Vault: vault.New(cfg.Vault.Dir), In: os.Stdin, Out: os.Stdout, Err: os.Stderr, NoDaemon: noDaemon})
+	return climode.Unlock(ctx, climode.Env{Secret: typedPassphrase(ctx), TypeHere: here, Config: cfg, Vault: vault.New(cfg.Vault.Dir), In: os.Stdin, Out: os.Stdout, Err: os.Stderr, NoDaemon: noDaemon})
 }

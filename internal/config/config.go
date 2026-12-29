@@ -17,6 +17,7 @@ import (
 	"github.com/LeafAI/securl/internal/site/oauth2flow"
 	"github.com/LeafAI/securl/internal/site/oauth2manual"
 	"github.com/LeafAI/securl/internal/totp"
+	"github.com/LeafAI/securl/internal/tunnel"
 	"github.com/LeafAI/securl/internal/vault"
 )
 
@@ -233,6 +234,9 @@ func (c *Config) Validate() error {
 	if err := c.validateVaultSites(); err != nil {
 		return err
 	}
+	if _, err := tunnel.ParseProxy(c.Tunnel.Proxy); err != nil {
+		return fmt.Errorf("tunnel.proxy: %w", err)
+	}
 	if err := c.Telegram.validate(); err != nil {
 		return err
 	}
@@ -297,9 +301,11 @@ type DingTalk struct {
 }
 
 type Tunnel struct {
-	Order   []string         `yaml:"order"`
-	Timeout time.Duration    `yaml:"timeout"`
-	Custom  []CustomProvider `yaml:"providers"`
+	Order   []string      `yaml:"order"`
+	Timeout time.Duration `yaml:"timeout"`
+	// Proxy (http://host:port or socks5://host:port) carries the tunnels' ssh connections and the check that a tunnel works.
+	Proxy  string           `yaml:"proxy"`
+	Custom []CustomProvider `yaml:"providers"`
 }
 
 type CustomProvider struct {

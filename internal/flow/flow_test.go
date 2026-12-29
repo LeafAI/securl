@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -260,8 +261,11 @@ type routedTunnel struct {
 	url  string
 	done chan struct{}
 	once sync.Once
+
+	failed atomic.Bool
 }
 
+func (r *routedTunnel) Failed()               { r.failed.Store(true) }
 func (r *routedTunnel) PublicURL() string     { return r.url }
 func (r *routedTunnel) Done() <-chan struct{} { return r.done }
 func (r *routedTunnel) Close()                { r.once.Do(func() { close(r.done) }) }
@@ -371,6 +375,9 @@ func TestADeadRouteIsReplacedWhileThePersonHasNotAnswered(t *testing.T) {
 	}
 	if !ts.first().closed() {
 		t.Error("the dead tunnel must be closed, not left running")
+	}
+	if !ts.first().failed.Load() {
+		t.Error("its provider must be told, or the next tunnel is made with the same one")
 	}
 	if f.Snapshot().Phase != "waiting_human" {
 		t.Errorf("phase %q", f.Snapshot().Phase)

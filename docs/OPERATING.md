@@ -106,6 +106,10 @@ The login API runs on 127.0.0.1 and is exposed through `ssh -R`. Order and extra
 
 * `securl doctor -tunnel` starts each provider and fetches a page through it. Free providers come and go; use the
   ones that pass from **your** network, and put them first in `tunnel.order`.
+* **Where the providers are blocked,** set a proxy: `securl config set tunnel.proxy http://127.0.0.1:1080` (http or socks5) and restart the
+  daemon. The ssh connections of the built-in providers and the check of a tunnel go through it; a custom `command` is run as it is
+  written. The page opens the link's address itself, so the browser of the person may need the proxy too.
+* A provider that fails, or whose address carries nothing, is tried after the others for ten minutes.
 * A server of your own is the most reliable option (`tunnel.providers`, see the README).
 * `ssh-j` forwards raw TCP only and is never used for the web API.
 * Tunnels are **one-shot**. Each is checked from outside before its link is sent (a provider's 502 "no tunnel" is
@@ -152,7 +156,7 @@ you leave open, under `tmux`, or from your login items: it needs no terminal of 
 ```
 securl daemon                       # starts locked; logs to standard error
 securl daemon status                # running or not, and whether its vault is open
-securl unlock                       # open its vault now: you are sent a link and type the passphrase on its page
+securl unlock                       # open its vault now: you are sent a link; with no tunnel, type it here
 securl session open --url ...       # or: the first command that needs the vault asks you, by link, to unlock it
 securl --no-daemon site list        # run one command alone, even with a daemon running
 ```
@@ -162,8 +166,10 @@ securl --no-daemon site list        # run one command alone, even with a daemon 
   not writable by others; the daemon checks the user on the other end of every connection.
 - **Set `vault.idle_lock`** (`securl config set vault.idle_lock 30m`). An unlocked daemon lets every process of your user use
   your sessions, until it locks. With the default (never) it stays open until you stop it.
-- A locked daemon is opened by link, like an agent's server, from a terminal or not: the passphrase is never typed into a
-  command and sent over the socket. So a DingTalk or Zulip bot (or `security.link_via_agent`) is needed to unlock a daemon.
+- A locked daemon is opened by link, like an agent's server, so a DingTalk or Zulip bot (or `security.link_via_agent`) is needed.
+  **On a terminal, when no tunnel works,** no link can be sent, so `securl unlock` (and any command that finds the daemon locked) asks for
+  the passphrase right there, without echo. It goes to the daemon over the socket in an exchange of its own that no tool offers, under the
+  same limit on wrong ones as the page. `securl unlock --terminal` asks there at once, for a link that does not work. Without a terminal it is never read.
   `securl unlock` asks for exactly that and waits (exit 0 open, 3 no daemon, 4 nobody answered). There is no `securl lock`
   either: stopping the daemon (or `vault.idle_lock`) locks it, and a command that could lock it would let anything that reaches
   the socket take away the vault someone has just opened.

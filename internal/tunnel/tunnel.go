@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"os"
 	"os/exec"
 	"regexp"
 	"strconv"
@@ -101,6 +102,8 @@ type Runner struct {
 	SSH     string // ssh binary, default "ssh"
 	Timeout time.Duration
 	Log     func(format string, args ...any)
+	// Proxy, when set, is what the ssh connections of the built-in providers go through. A custom command is run as it is written.
+	Proxy *url.URL
 }
 
 func (r *Runner) logf(f string, a ...any) {
@@ -148,7 +151,18 @@ func (r *Runner) start(ctx context.Context, p *Provider, port int) (*Tunnel, err
 		if bin == "" {
 			bin = "ssh"
 		}
-		cmd = exec.Command(bin, append(append([]string{}, sshBaseOpts...), p.Args(port)...)...)
+		args := append([]string{}, sshBaseOpts...)
+		if r.Proxy != nil {
+			via, err := proxyCommand()
+			if err != nil {
+				return nil, err
+			}
+			args = append(args, "-o", "ProxyCommand="+via)
+		}
+		cmd = exec.Command(bin, append(args, p.Args(port)...)...)
+		if r.Proxy != nil {
+			cmd.Env = append(os.Environ(), proxyVar+"="+r.Proxy.String())
+		}
 	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

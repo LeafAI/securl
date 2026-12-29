@@ -4,6 +4,7 @@ package climode
 
 import (
 	"context"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -44,7 +45,16 @@ func (r *rig) startDaemonWithStop(t *testing.T) (sock string, app *mcpserver.Ser
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { daemon.Serve(ctx, l, srv, daemon.Options{}); close(done) }()
+	go func() {
+		daemon.Serve(ctx, l, srv, daemon.Options{Unlock: func(pass string) error {
+			err := app.UnlockTyped(pass)
+			if errors.Is(err, vault.ErrWrongPassphrase) {
+				return daemon.ErrWrongPassphrase
+			}
+			return err
+		}})
+		close(done)
+	}()
 	var once sync.Once
 	stop = func() { once.Do(func() { cancel(); <-done }) }
 	t.Cleanup(func() { stop(); app.Close() })

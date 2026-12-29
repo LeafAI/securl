@@ -3,8 +3,10 @@
 package daemon
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"io"
 	"net"
 	"sync"
 	"time"
@@ -23,6 +25,9 @@ type Options struct {
 	CheckPeer func(net.Conn) error
 	// Log receives one line per refused connection. It never receives anything a command sent.
 	Log func(format string, args ...any)
+	// Unlock opens the vault with a passphrase that a person typed at a terminal (nil: that is not offered). For a wrong one its
+	// error is ErrWrongPassphrase.
+	Unlock func(passphrase string) error
 }
 
 func (o *Options) defaults() {
@@ -99,7 +104,20 @@ func Serve(ctx context.Context, l net.Listener, srv *mcp.Server, opt Options) {
 func serveConn(ctx context.Context, c net.Conn, srv *mcp.Server, opt Options) {
 	guard := &handshakeConn{Conn: c, limit: opt.IdleHandshake}
 	guard.arm()
-	ss, err := srv.Connect(ctx, &mcp.IOTransport{Reader: guard, Writer: guard}, nil)
+	r := bufio.NewReader(guard)
+	first, err := r.Peek(1)
+	if err != nil {
+		return
+	}
+	if first[0] == unlockHello[0] {
+		serveUnlock(c, r, opt.Unlock)
+		return
+	}
+	in := struct {
+		io.Reader
+		io.Closer
+	}{r, guard}
+	ss, err := srv.Connect(ctx, &mcp.IOTransport{Reader: in, Writer: guard}, nil)
 	if err != nil {
 		return
 	}

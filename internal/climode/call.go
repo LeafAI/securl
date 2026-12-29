@@ -199,11 +199,14 @@ func openVault(ctx context.Context, env Env, b *backend) int {
 	if env.Secret == nil {
 		return remoteUnlock(ctx, env, b.cs)
 	}
-	return typePassphrase(env, b.local)
+	return typePassphrase(env, func(pass string) (bool, error) {
+		err := b.local.UnlockWith(pass)
+		return errors.Is(err, vault.ErrWrongPassphrase), err
+	})
 }
 
-// typePassphrase asks for the passphrase on the terminal, up to three times, and opens the vault of this process with it.
-func typePassphrase(env Env, local localServer) int {
+// typePassphrase asks for the passphrase on the terminal, up to three times, and opens the vault with it.
+func typePassphrase(env Env, unlock func(string) (wrong bool, err error)) int {
 	for attempt := 1; attempt <= maxPassphraseTries; attempt++ {
 		fmt.Fprint(env.Err, "Vault passphrase: ")
 		pass, err := env.Secret()
@@ -212,11 +215,11 @@ func typePassphrase(env Env, local localServer) int {
 			fmt.Fprintf(env.Err, "securl: reading the passphrase: %v\n", err)
 			return exitSetup
 		}
-		err = local.UnlockWith(pass)
+		wrong, err := unlock(pass)
 		switch {
 		case err == nil:
 			return 0
-		case !errors.Is(err, vault.ErrWrongPassphrase):
+		case !wrong:
 			fmt.Fprintf(env.Err, "securl: %v\n", err)
 			return exitSetup
 		case attempt < maxPassphraseTries:
@@ -276,7 +279,7 @@ func unlockOnce(ctx context.Context, env Env, cs *mcp.ClientSession) (int, map[s
 	// nobody, and a line that says it does sends the person looking for a message that was never sent. vault_status neither
 	// blocks nor asks anybody.
 	if vaultIsShut(ctx, cs) {
-		fmt.Fprintln(env.Err, "securl: asking the person to open the vault: they are sent a link and type the passphrase on its page (nothing is typed here)...")
+		fmt.Fprintln(env.Err, "securl: asking the person to open the vault: they are sent a link and type the passphrase on its page...")
 	}
 	out, isErr, err := callTool(ctx, cs, "vault_unlock", map[string]any{"reason": "securl command line"})
 	for err == nil && !isErr && out["status"] == "pending" {
@@ -297,6 +300,13 @@ func unlockOnce(ctx context.Context, env Env, cs *mcp.ClientSession) (int, map[s
 	case err != nil:
 		fmt.Fprintf(env.Err, "securl: %v\n", err)
 		return exitSetup, nil
+	case isErr && out["code"] == "tunnel_unavailable" && env.Secret != nil:
+		// No link can reach the person, and the person is here.
+		fmt.Fprintf(env.Err, "securl: no link could be sent (%v)\nsecurl: type the passphrase here instead\n", out["message"])
+		if code := typePassphrase(env, func(pass string) (bool, error) { return unlockTyped(ctx, env, pass) }); code != 0 {
+			return code, nil
+		}
+		return 0, map[string]any{"status": "unlocked"}
 	case isErr:
 		fmt.Fprintf(env.Err, "securl: the vault was not opened: %v\n", out["message"])
 		return exitToolError, out

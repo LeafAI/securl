@@ -161,7 +161,17 @@ func doctorTunnels(ctx context.Context, cfg *config.Config, providers []*tunnel.
 	u, _ := url.Parse(local.URL)
 	var port int
 	fmt.Sscanf(u.Port(), "%d", &port)
-	r := &tunnel.Runner{Timeout: cfg.Tunnel.Timeout}
+	proxy, err := tunnel.ParseProxy(cfg.Tunnel.Proxy)
+	if err != nil {
+		report(false, "tunnel.proxy", err.Error())
+		return
+	}
+	hc := &http.Client{Timeout: 15 * time.Second}
+	if proxy != nil {
+		fmt.Printf("[note] the tunnels go through the proxy %s\n", proxy.Host)
+		hc.Transport = &http.Transport{Proxy: http.ProxyURL(proxy)}
+	}
+	r := &tunnel.Runner{Timeout: cfg.Tunnel.Timeout, Proxy: proxy}
 	for _, p := range providers {
 		if p.Kind != tunnel.HTTP {
 			fmt.Printf("[note] tunnel %s is TCP-only and is skipped\n", p.Name)
@@ -173,7 +183,7 @@ func doctorTunnels(ctx context.Context, cfg *config.Config, providers []*tunnel.
 			report(false, "tunnel "+p.Name, err.Error())
 			continue
 		}
-		resp, err := (&http.Client{Timeout: 15 * time.Second}).Get(tn.URL)
+		resp, err := hc.Get(tn.URL)
 		if err != nil {
 			report(false, "tunnel "+p.Name, tn.URL+" came up but fetching it failed: "+err.Error())
 		} else {
