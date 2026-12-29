@@ -1796,3 +1796,13 @@ type savedDriver struct{ stubDriver }
 func (savedDriver) Login(context.Context, *url.URL, site.Asker, *http.Client) (*site.Session, error) {
 	return &site.Session{}, nil
 }
+
+func TestDrainDoesNotWaitForAFlowThatNeverHadATunnel(t *testing.T) {
+	m := manager(t, okNotifier{}, fakeTunnels{err: fmt.Errorf("no ssh")}, time.Second)
+	run(t, m)
+	start := time.Now()
+	m.Drain(waitLimit)
+	if time.Since(start) > waitLimit/2 {
+		t.Error("a command that failed to open a tunnel would hang when it exits")
+	}
+}
