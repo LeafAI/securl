@@ -1762,3 +1762,30 @@ func TestTheTunnelStaysUpForThePageToReadAnUnreachableServerToo(t *testing.T) {
 		})
 	}
 }
+
+// Whoever is told that a login is done finds its session: it is saved first.
+func TestTheSessionIsSavedBeforeTheFlowIsSeenToEnd(t *testing.T) {
+	m := NewManager(Config{})
+	defer m.Close()
+	u, _ := url.Parse("https://site.example")
+	saving, saved := make(chan struct{}), make(chan struct{})
+	f := m.StartSaving(savedDriver{}, u, "r", "", nil, func(*site.Session) { close(saving); <-saved }, nil)
+	<-saving
+	select {
+	case <-f.Done():
+		t.Fatal("the flow is done while its session is still being saved")
+	default:
+	}
+	if again := m.Start(savedDriver{}, u, "r", nil, nil); again != f {
+		t.Error("a request made while the session is being saved started a login of its own")
+	}
+	close(saved)
+	<-f.Done()
+}
+
+// savedDriver logs in at once.
+type savedDriver struct{ stubDriver }
+
+func (savedDriver) Login(context.Context, *url.URL, site.Asker, *http.Client) (*site.Session, error) {
+	return &site.Session{}, nil
+}

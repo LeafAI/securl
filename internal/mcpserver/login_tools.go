@@ -171,14 +171,14 @@ func (s *Server) ensureLoginMode(ctx context.Context, req *mcp.CallToolRequest, 
 			detail += ". Credentials belong to the configured identity provider " + site.Key(idp) + ". The authorization applies only to this destination."
 		}
 	}
-	f := c.mgr.StartDetailed(loginDriver, base, reason, detail, s.hc, func(f *flow.Flow, r flow.Result) {
+	// A remembered login saves its own session.
+	var save func(*site.Session)
+	if _, ok := loginDriver.(rememberedDriver); !ok {
+		save = func(sess *site.Session) { c.cache.Put(base, d, sess) }
+	}
+	f := c.mgr.StartSaving(loginDriver, base, reason, detail, s.hc, save, func(f *flow.Flow, r flow.Result) {
 		var rj *flow.RejectedError
-		switch {
-		case r.Err == nil:
-			if _, ok := loginDriver.(rememberedDriver); !ok {
-				c.cache.Put(f.Base, d, r.Session)
-			}
-		case errors.As(r.Err, &rj):
+		if errors.As(r.Err, &rj) {
 			s.limiter.Rejected(session.Key(f.Base))
 		}
 	})
@@ -227,9 +227,16 @@ func (s *Server) await(ctx context.Context, req *mcp.CallToolRequest, f *flow.Fl
 		case <-tick.C:
 			s.progress(ctx, req, &n, describe(f))
 		case <-ctx.Done():
-			return nil, errf("internal", true, "cancelled: %v", ctx.Err())
+			return nil, stopped(ctx, toolSessionWait+" with login_id "+f.ID)
 		}
 	}
+}
+
+// stopped is the answer of a wait that its caller gave up: nothing went wrong, and what was waited for is still waiting.
+func stopped(ctx context.Context, resume string) *ToolError {
+	e := errf("cancelled", true, "the caller stopped waiting: %v", ctx.Err())
+	e.Hint = "The person can still answer. Call " + resume + " to go on waiting; do not start again."
+	return e
 }
 
 func describe(f *flow.Flow) string {

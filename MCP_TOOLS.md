@@ -74,7 +74,7 @@ Codes: `invalid_argument`, `unsupported_site`, `human_timeout` (nobody completed
 `rate_limited` (too many requests to people, or the site was just rejected; `retryable`, carries a hint not to loop),
 `bad_credentials`, `login_rejected` (site refused, e.g. account locked / captcha), `tunnel_unavailable`,
 `notify_failed` (Zulip or DingTalk refused delivery, or no bot and `link_via_agent` off), `site_unreachable`, `ddl_disabled`, `sql_check_failed`, `archery_error`,
-`workflow_not_found`, `unknown_target`, `target_read_only`, `not_read_only`, `command_not_allowed`, `not_a_write`, `topic_not_allowed`, `topic_not_found`, `permission_denied`, `consumer_group_missing`, `reply_too_large`, `command_timeout`, `database_not_allowed`, `too_many_rows`, `statement_timeout`, `sql_error`, `session_expired` (a cached session was rejected by the site; call `session_open` with `force_refresh`), `internal`.
+`workflow_not_found`, `unknown_target`, `target_read_only`, `not_read_only`, `command_not_allowed`, `not_a_write`, `topic_not_allowed`, `topic_not_found`, `permission_denied`, `consumer_group_missing`, `reply_too_large`, `command_timeout`, `database_not_allowed`, `too_many_rows`, `statement_timeout`, `sql_error`, `session_expired` (a cached session was rejected by the site; call `session_open` with `force_refresh`), `cancelled` (the caller stopped waiting; the person can still answer, and the hint says how to go on waiting), `internal`.
 
 **Output schemas and titles.** Every tool advertises a human-readable `title` and an `outputSchema` (generated
 from the Go result types, so they cannot drift). The schemas list the fields of both the success and the

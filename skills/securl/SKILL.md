@@ -833,6 +833,7 @@ send), so never say you have read one, and do not look for another way to.
 | `no_session` | no valid session for that site | call `session_open` |
 | `session_expired` or a `401` | the session ended | `session_open` with `force_refresh: true` |
 | `human_timeout` | nobody finished within 10 minutes | ask again; check the DingTalk group |
+| `cancelled` | the caller stopped waiting (its command timed out) | the login is still open: call `session_wait` with its `login_id`, not `session_open` again |
 | `user_rejected` | the person pressed Reject | do not retry unless asked |
 | `bad_credentials` | the site refused what was typed | retry carefully; accounts can lock |
 | `rate_limited` | people were asked too often, or wrong passphrases are being slowed, or a person just declined to close sessions | wait for the retry time |

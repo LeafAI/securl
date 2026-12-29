@@ -218,6 +218,12 @@ func (m *Manager) Start(d site.Driver, base *url.URL, reason string, hc *http.Cl
 // StartDetailed is Start for a flow whose message must say, in securl's own words, what the person is being asked to agree
 // to. detail is shown in the message under the agent's reason, which is the agent's and cannot be trusted to say it.
 func (m *Manager) StartDetailed(d site.Driver, base *url.URL, reason, detail string, hc *http.Client, onDone func(*Flow, Result)) *Flow {
+	return m.StartSaving(d, base, reason, detail, hc, nil, onDone)
+}
+
+// StartSaving is StartDetailed for a login whose session is kept: save runs with it before anyone is told that the flow
+// has ended, so that whoever is told, and whoever asks next, finds the session.
+func (m *Manager) StartSaving(d site.Driver, base *url.URL, reason, detail string, hc *http.Client, save func(*site.Session), onDone func(*Flow, Result)) *Flow {
 	key := site.Key(base)
 	m.mu.Lock()
 	if f := m.byBase[key]; f != nil && !f.ended() {
@@ -247,6 +253,9 @@ func (m *Manager) StartDetailed(d site.Driver, base *url.URL, reason, detail str
 
 	go func() {
 		sess, err := d.Login(ctx, base, f, hc)
+		if err == nil && save != nil {
+			save(sess)
+		}
 		f.finish(sess, err)
 		if onDone != nil {
 			onDone(f, f.result)

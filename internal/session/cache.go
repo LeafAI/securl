@@ -114,7 +114,9 @@ func (c *Cache) Lookup(ctx context.Context, u *url.URL, hc *http.Client, fresh t
 		return nil, err
 	}
 	if !e.Session.ExpiresAt.IsZero() && time.Now().After(e.Session.ExpiresAt) {
-		c.drop(k, DropExpired)
+		if !c.dropEntry(k, e, DropExpired) {
+			return c.Lookup(ctx, u, hc, fresh)
+		}
 		return nil, ErrExpired
 	}
 	c.mu.Lock()
@@ -128,7 +130,10 @@ func (c *Cache) Lookup(ctx context.Context, u *url.URL, hc *http.Client, fresh t
 		if cannotTell(err) {
 			return nil, err
 		}
-		c.drop(k, DropRejected)
+		// A login may have replaced the session while it was being checked: the answer is about the old one.
+		if !c.dropEntry(k, e, DropRejected) {
+			return c.Lookup(ctx, u, hc, fresh)
+		}
 		return nil, fmt.Errorf("%w: %v", ErrRejected, err)
 	}
 	c.mu.Lock()
@@ -228,11 +233,21 @@ func (c *Cache) MarkStale(key string) bool {
 	return true
 }
 
-func (c *Cache) drop(key, reason string) {
-	c.Delete(key)
+// dropEntry drops the session e, unless another has taken its place, which it reports by false.
+func (c *Cache) dropEntry(key string, e *Entry, reason string) bool {
+	c.mu.Lock()
+	if now, ok := c.m[key]; ok && now != e {
+		c.mu.Unlock()
+		return false
+	}
+	delete(c.m, key)
+	// Still locked, as in Put: a session put meanwhile must not be the one removed from the vault.
+	c.persist(func(m map[string]record) { delete(m, key) })
+	c.mu.Unlock()
 	if c.OnDrop != nil {
 		c.OnDrop(key, reason)
 	}
+	return true
 }
 
 // Get returns a cached session after probing it; invalid or expired entries are dropped.
@@ -298,8 +313,11 @@ func (c *Cache) fromStore(key string) *Entry {
 	}
 	e := &Entry{Site: r.Site, Base: r.Base, Driver: d, Session: r.session(), ObtainedAt: r.ObtainedAt}
 	c.mu.Lock()
+	defer c.mu.Unlock()
+	if now, ok := c.m[key]; ok {
+		return now // put while this was being read, and newer
+	}
 	c.m[key] = e
-	c.mu.Unlock()
 	return e
 }
 

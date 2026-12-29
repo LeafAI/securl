@@ -554,7 +554,7 @@ func (s *Server) awaitClose(ctx context.Context, mreq *mcp.CallToolRequest, r *c
 		case <-tick.C:
 			s.progress(ctx, mreq, &n, "waiting for the person to confirm closing the sessions (protected link sent)")
 		case <-ctx.Done():
-			return nil, errf("internal", true, "cancelled: %v", ctx.Err())
+			return nil, stopped(ctx, toolSessionClose+" again with close_id "+r.flow.ID)
 		}
 	}
 }

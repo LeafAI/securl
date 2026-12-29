@@ -191,7 +191,7 @@ func (s *Server) awaitUnlock(ctx context.Context, req *mcp.CallToolRequest, f *f
 		case <-tick.C:
 			s.progress(ctx, req, &n, "waiting for the person to type the vault passphrase (protected link sent)")
 		case <-ctx.Done():
-			return nil, errf("internal", true, "cancelled: %v", ctx.Err())
+			return nil, stopped(ctx, toolVaultUnlock+" with unlock_id "+f.ID)
 		}
 	}
 }

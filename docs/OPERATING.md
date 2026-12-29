@@ -498,6 +498,7 @@ securl config totp off link       # switch off, keep the secret (so your authent
 | `notify_failed` | Link delivery failed | Run `securl doctor -send` and check the Zulip bot key and user ID or the DingTalk webhook settings |
 | `tunnel_unavailable` | no provider produced a URL, or none of the tunnels opened carried traffic | `securl doctor -tunnel`; check outbound ssh; reorder or add a provider |
 | `human_timeout` | nobody finished the step in `web.ttl` (10 min) | ask again; check the Zulip DM or DingTalk group |
+| `cancelled` | the caller stopped waiting (its command timed out) | the login is still open: call `session_wait` with its `login_id`, not `session_open` again |
 | `user_rejected` | the human pressed Reject (the reason is in the message) | do not retry unless asked |
 | `bad_credentials` | the site refused the username/password/code | retry carefully: KubeSphere/GitLab/Jenkins may lock accounts after repeated failures |
 | `login_rejected` | the site refused for another reason (locked, captcha, unsupported 2FA, wrong URL) | read the message; `securl doctor -site` often shows why |
