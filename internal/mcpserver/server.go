@@ -79,6 +79,7 @@ type Server struct {
 	links   flow.Notifier // protected links only
 	origin  notify.Origin
 	tunnels flow.TunnelStarter
+	answers flow.Answers // nil: tunnels only
 	log     func(string, ...any)
 	audit   *audit.Log
 	limiter *ratelimit.Limiter
@@ -150,6 +151,13 @@ func New(cfg *config.Config, opt Options) (*mcp.Server, *Server, error) {
 			return nil, nil, err
 		}
 		s.links = notify.WithOrigin(sender, s.origin)
+		if cfg.ZulipLinks.Answers != nil {
+			if a, err := notify.NewZulipAnswers(*cfg.ZulipLinks, opt.ZulipHTTP, s.log); err != nil {
+				s.log("%v; answers come back through a tunnel", err)
+			} else {
+				s.answers = a
+			}
+		}
 	}
 	if cfg.Audit.On() {
 		a, err := audit.Open(cfg.Audit.File, s.log)
@@ -609,3 +617,10 @@ func (a tunnelAdapter) Failed() { a.from.fail(a.Provider) }
 
 // Proxy is what the tunnel's address can be reached through.
 func (a tunnelAdapter) Proxy() *url.URL { return a.from.runner.Proxy }
+
+// transportKeys makes the keys that what a person types is encrypted to.
+func (s *Server) transportKeys() *keyring.MemoryPool {
+	p := keyring.NewMemoryPool(s.cfg.Keys.MaxUses, s.cfg.Keys.MaxAge)
+	p.PostQuantum = s.answers != nil
+	return p
+}

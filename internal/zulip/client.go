@@ -174,6 +174,10 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	if form != nil {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
+	return c.answer(req)
+}
+
+func (c *Client) answer(req *http.Request) ([]byte, error) {
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		return nil, ErrUnreachable
@@ -334,6 +338,23 @@ func (c *Client) SendDirect(ctx context.Context, userID int64, content string) (
 		return 0, errors.New("zulip: a positive user ID is required")
 	}
 	return c.send(ctx, url.Values{"type": {"direct"}, "to": {fmt.Sprintf("[%d]", userID)}, "content": {content}})
+}
+
+// Delete removes a message, where the organization lets the bot do that.
+func (c *Client) Delete(ctx context.Context, id int64) error {
+	_, err := c.do(ctx, http.MethodDelete, "/api/v1/messages/"+strconv.FormatInt(id, 10), nil, nil)
+	return err
+}
+
+// PostWebhook posts to an incoming webhook as a web page does: the address holds that bot's key, and this client's is not sent.
+func (c *Client) PostWebhook(ctx context.Context, address, body string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, address, strings.NewReader(body))
+	if err != nil {
+		return errors.New("zulip: the request could not be made")
+	}
+	req.Header.Set("Content-Type", "text/plain")
+	_, err = c.answer(req)
+	return err
 }
 
 func (c *Client) send(ctx context.Context, form url.Values) (int64, error) {

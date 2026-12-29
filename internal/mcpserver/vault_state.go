@@ -3,7 +3,6 @@ package mcpserver
 import (
 	"github.com/LeafAI/securl/internal/audit"
 	"github.com/LeafAI/securl/internal/flow"
-	"github.com/LeafAI/securl/internal/keyring"
 	"github.com/LeafAI/securl/internal/session"
 	"github.com/LeafAI/securl/internal/site"
 	"github.com/LeafAI/securl/internal/site/archery"
@@ -29,7 +28,7 @@ func (s *Server) openCore() error {
 		return err
 	}
 	c := &core{linkTOTP: linkSrc != nil, sealTOTP: sealSrc != nil,
-		keys: keyring.NewMemoryPool(s.cfg.Keys.MaxUses, s.cfg.Keys.MaxAge)}
+		keys: s.transportKeys()}
 	var unlock, sealing flow.CodeSource
 	if linkSrc != nil {
 		unlock = linkSrc
@@ -75,7 +74,7 @@ func (s *Server) openCore() error {
 		AuthorizationTTL: s.cfg.Security.AuthorizationTTL(),
 		Grant:            s.grantLeft,
 		Keys:             c.keys,
-		Notifier:         s.links, Origin: s.origin, LinkViaAgent: s.linkViaAgent(), Tunnels: s.tunnels, PageURL: s.cfg.Web.PageURL, TTL: s.cfg.Web.TTL, Log: s.log,
+		Notifier:         s.links, Origin: s.origin, LinkViaAgent: s.linkViaAgent(), Tunnels: s.tunnels, Answers: s.answers, PageURL: s.cfg.Web.PageURL, TTL: s.cfg.Web.TTL, Log: s.log,
 		Admit: s.admit, OnRound: s.onRound, OnTunnel: s.onTunnel, Unlock: unlock, Seal: sealing,
 	})
 	c.closer = newCloser(s, c, unlock, sealing)

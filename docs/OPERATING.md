@@ -58,6 +58,26 @@ Treat this DM and the Zulip server as trusted. They receive the link including i
 Check the bot, request origin, destination and key code before entering anything on the page.
 Never reply with credentials in chat.
 
+#### Answers through Zulip, without a tunnel
+
+The page can leave the encrypted answer in a private channel, where the link bot reads it. Nothing has to stay connected.
+
+1. Make a **private** channel, for example `securl-answers`, with no other people in it.
+2. Under your own bots, add one of type **Incoming webhook**. No other type will do: its key is in every link, and only this type can
+   send and not read.
+3. Subscribe both bots to the channel: this one and the link bot.
+4. Save the webhook bot's API key alone in `zulip-answers.key` beside `config.yaml` (`chmod 600`). `api_key_file` names another file.
+5. `securl config set zulip_links.answers.channel securl-answers`, then `securl doctor -send`, which posts a test message and reads it
+   back. Restart the daemon.
+
+- When the channel cannot be read, a tunnel is used, as without this.
+- The result comes as a message: the page cannot ask how it ended. An answer that was wrong brings a new link.
+- **Zulip keeps what it carries.** It has the link and the encrypted answer; what it does not have is the private key, which never leaves
+  the memory of securl. The answers are therefore encrypted with ML-KEM-768 and X25519 together. securl deletes an answer it has taken
+  if the organization lets the bot do that, and logs when it does not.
+- Whoever has a link can post to the channel until you make a new key for the webhook bot. securl takes only what opens for the round
+  that is waiting.
+
 ### DingTalk robot
 
 1. In the DingTalk group: *Group settings → Bots → Add bot → Custom*.

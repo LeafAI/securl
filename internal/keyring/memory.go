@@ -23,6 +23,9 @@ type MemoryPool struct {
 	MaxUses int
 	MaxAge  time.Duration
 	now     func() time.Time
+	// PostQuantum makes keys that encrypt with ML-KEM-768 and X25519 together, for a route that may keep what it carries. A page older
+	// than version 6 cannot read them.
+	PostQuantum bool
 
 	mu      sync.Mutex
 	current *memKey
@@ -47,7 +50,7 @@ func (p *MemoryPool) Acquire() (*Key, error) {
 		out := *c.key
 		return &out, nil
 	}
-	ent, err := openpgp.NewEntity("securl", "", "securl@localhost", &packet.Config{Algorithm: packet.PubKeyAlgoEdDSA, Time: p.now})
+	ent, err := p.newEntity()
 	if err != nil {
 		return nil, fmt.Errorf("keyring: new key: %w", err)
 	}
@@ -59,6 +62,19 @@ func (p *MemoryPool) Acquire() (*Key, error) {
 	p.current = &memKey{key: k, created: p.now()}
 	out := *k
 	return &out, nil
+}
+
+func (p *MemoryPool) newEntity() (*openpgp.Entity, error) {
+	cfg := &packet.Config{Algorithm: packet.PubKeyAlgoEdDSA, Time: p.now}
+	if p.PostQuantum {
+		cfg = &packet.Config{Algorithm: packet.PubKeyAlgoEd25519, V6Keys: true, Time: p.now}
+	}
+	ent, err := openpgp.NewEntity("securl", "", "securl@localhost", cfg)
+	if err != nil || !p.PostQuantum {
+		return ent, err
+	}
+	ent.Subkeys = nil // the X25519 one: nothing may be encrypted with that alone
+	return ent, ent.AddEncryptionSubkey(&packet.Config{Algorithm: packet.PubKeyAlgoMlkem768X25519, V6Keys: true, Time: p.now})
 }
 
 // Forget drops the key in use; the next Acquire makes a new one.

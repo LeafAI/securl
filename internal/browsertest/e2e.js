@@ -6,6 +6,14 @@ const { chromium } = require('playwright');
   const [dir, fragment, action, values, reason, openAs] = process.argv.slice(2);
   const browser = await chromium.launch();
   const context = await browser.newContext({ ignoreHTTPSErrors: true }); // tests serve the page over a self-signed https
+  // A test stands in for a Zulip server at an address that does not exist: what the page posts there goes to the test.
+  const zulip = process.env.PAGE_ZULIP_STAND_IN;
+  if (zulip) await context.route('https://chat.example.invalid/**', async (route) => {
+    const r = route.request();
+    const u = new URL(r.url());
+    const resp = await fetch(zulip + u.pathname + u.search, { method: r.method(), body: r.postData() });
+    await route.fulfill({ status: resp.status, body: await resp.text(), headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' } });
+  });
   const page = await context.newPage();
   const errors = [];
   let requestBody = ''; // what the page posted to /submit, captured on the wire
@@ -249,7 +257,7 @@ const { chromium } = require('playwright');
   // field), so there is nothing more to wait for
   await page.waitForFunction(() => {
     const m = document.getElementById('msg');
-    return m.classList.contains('bad') || /Done|failed|Rejected|Another step|refused|Stopped/.test(m.textContent);
+    return m.classList.contains('bad') || /Done|You can close|failed|Rejected|Another step|refused|Stopped/.test(m.textContent);
   }, null, { timeout: 15000 });
   state.msg = await text('#msg');
   state.reasonHiddenAfter = await hidden('#reject-box');

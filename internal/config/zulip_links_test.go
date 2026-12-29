@@ -7,6 +7,29 @@ import (
 	"testing"
 )
 
+func TestZulipAnswersConfig(t *testing.T) {
+	dir := t.TempDir()
+	load := func(answers string) (*Config, error) {
+		p := filepath.Join(dir, "config.yaml")
+		body := "zulip_links:\n  site: https://chat.example.org\n  email: bot@example.org\n  user_id: 1\n  answers:" + answers + "\n"
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := Load(p)
+		if err == nil {
+			err = c.Validate()
+		}
+		return c, err
+	}
+	c, err := load(" {channel: securl-answers}")
+	if err != nil || c.ZulipLinks.Answers.APIKeyFile != filepath.Join(dir, "zulip-answers.key") {
+		t.Fatalf("%+v, %v", c, err)
+	}
+	if _, err := load(" {channel: ' '}"); err == nil {
+		t.Error("a channel without a name")
+	}
+}
+
 func TestZulipLinksConfig(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")

@@ -61,6 +61,16 @@ type Tunnel interface {
 	Close()
 }
 
+// Answers brings what the person typed back without a tunnel: the page leaves the encrypted answer somewhere, and it is fetched.
+type Answers interface {
+	// Check says whether answers can be fetched now. If not, the flow uses a tunnel.
+	Check(ctx context.Context) error
+	// Address is where the page posts the answer of the round with this topic.
+	Address(topic string) string
+	// Listen gives take what was posted under the topic, until take accepts one or ctx ends.
+	Listen(ctx context.Context, topic string, take func(answer []byte) bool)
+}
+
 // Purpose describes what a flow asks the person for, when that is not a login to a site. Without one, a flow is a login
 // request for the site's host, as it always was.
 type Purpose struct {
@@ -86,6 +96,7 @@ type Config struct {
 	// never used. The person is no longer told by securl itself what is being asked, so the owner opts in to this.
 	LinkViaAgent bool
 	Tunnels      TunnelStarter
+	Answers      Answers // when set, tried before a tunnel
 	PageURL      string
 	TTL          time.Duration // per round
 	Grace        time.Duration // deprecated: the tunnel now closes when the page has read the outcome, or at OutcomeCap
@@ -192,6 +203,8 @@ type Flow struct {
 	tn     Tunnel
 	cur    *api.Round
 	rounds int
+	fetch  bool   // the answers are fetched (Config.Answers): there is no tunnel, and the page cannot ask how it ended
+	lastly string // the step that was answered last
 
 	closeOnce sync.Once
 	closed    chan struct{} // closed when the tunnel and the API server are shut down
@@ -429,6 +442,22 @@ func (f *Flow) setup(ctx context.Context) error {
 	if f.m.cfg.Seal != nil {
 		srv.SetFactor(f.m.cfg.Seal)
 	}
+	if a := f.m.cfg.Answers; a != nil {
+		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		err := a.Check(cctx)
+		cancel()
+		if err == nil {
+			f.key, f.srv, f.fetch = key, srv, true
+			if cb := f.m.cfg.OnTunnel; cb != nil {
+				cb(f, "zulip", 1)
+			}
+			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		f.logf("answers cannot be fetched (%v); using a tunnel", err)
+	}
 	port, err := srv.Start()
 	if err != nil {
 		return err
@@ -632,7 +661,7 @@ func (f *Flow) askRound(ctx context.Context, mode string, fields []site.Field, a
 		return nil, err
 	}
 	restarts := 0
-	if f.tunnelDown() { // died between rounds
+	if !f.fetch && f.tunnelDown() { // died between rounds
 		if err := f.restartTunnel(ctx); err != nil {
 			return nil, err
 		}
@@ -656,9 +685,15 @@ func (f *Flow) askRound(ctx context.Context, mode string, fields []site.Field, a
 	cf := linkFields(mode, fields)
 	expires := time.Now().Add(f.m.cfg.TTL)
 	send := func(note string) error {
+		var address string
+		if f.fetch {
+			address = f.m.cfg.Answers.Address(round.Token)
+		} else {
+			address = strings.TrimRight(f.tn.PublicURL(), "/") + "/" + round.Token
+		}
 		wr := web.Round{
 			Site: displaySite, Mode: mode, N: f.rounds,
-			APIBase:   strings.TrimRight(f.tn.PublicURL(), "/") + "/" + round.Token,
+			APIBase:   address,
 			PublicKey: pub, Fingerprint: f.key.Fingerprint(), Password: round.Password(), Fields: cf,
 			Authorize: addr.URL, IDPHost: addr.Host,
 		}
@@ -687,6 +722,10 @@ func (f *Flow) askRound(ctx context.Context, mode string, fields []site.Field, a
 			title = replacementMark + " - " + title
 			note += "\n\n"
 		}
+		if f.fetch && f.lastly == mode {
+			// The page could not be told, so the next message is where the person learns it.
+			note = "**This step is asked for again:** the last answer may not have been right.\n\n" + note
+		}
 		if f.m.cfg.LinkViaAgent {
 			f.offerLink(link, keyCode(f.key.Fingerprint()))
 			return nil
@@ -713,12 +752,21 @@ func (f *Flow) askRound(ctx context.Context, mode string, fields []site.Field, a
 	}
 	ch := make(chan res, 1)
 	go func() { s, err := round.Wait(wctx); ch <- res{s, err} }()
+	var tunnelGone <-chan struct{}
+	if f.fetch {
+		go f.m.cfg.Answers.Listen(wctx, round.Token, func(b []byte) bool { return f.srv.Take(round, b) })
+	} else {
+		tunnelGone = f.tn.Done()
+	}
 	check := time.NewTicker(f.m.cfg.ProbeEvery)
 	defer check.Stop()
 	missed := 0
 	for {
 		select {
 		case <-check.C:
+			if f.fetch {
+				continue
+			}
 			// The ssh process can be alive while the provider has dropped the public name: the person's link would
 			// answer 502 and nothing would notice. Two misses in a row (one is a hiccup) replace the tunnel.
 			if f.probeTunnel(wctx, f.tn) == nil {
@@ -737,6 +785,7 @@ func (f *Flow) askRound(ctx context.Context, mode string, fields []site.Field, a
 			if err := f.restartTunnel(ctx); err != nil {
 				return nil, err
 			}
+			tunnelGone = f.tn.Done()
 			if err := send(replacementNote); err != nil {
 				return nil, err
 			}
@@ -750,15 +799,17 @@ func (f *Flow) askRound(ctx context.Context, mode string, fields []site.Field, a
 				return nil, ErrHumanTimeout
 			}
 			if r.sub.Action == api.ActionReject {
+				f.lastly = mode
 				round.SetStatus(api.StateRejected, "")
 				return nil, &RejectedError{Reason: r.sub.Reason}
 			}
 			// Snapshot and ClaimLink show a link only in the waiting phase, so this is a second guard, not the first: it
 			// keeps the old link from being there if a later change ever shows it in another phase.
 			f.withdrawLink()
+			f.lastly = mode
 			f.set(Snapshot{Phase: "working", Mode: mode, Round: f.rounds})
 			return site.Credentials(r.sub.Fields), nil
-		case <-f.tn.Done():
+		case <-tunnelGone:
 			// The tunnel died while the human had not answered yet: bring up a new one and send a
 			// replacement link for the same round (same token and key, new public address).
 			if restarts >= maxTunnelRestarts {
@@ -769,6 +820,7 @@ func (f *Flow) askRound(ctx context.Context, mode string, fields []site.Field, a
 			if err := f.restartTunnel(ctx); err != nil {
 				return nil, err
 			}
+			tunnelGone = f.tn.Done()
 			if err := send(replacementNote); err != nil {
 				return nil, err
 			}
@@ -815,12 +867,40 @@ func (f *Flow) finish(sess *site.Session, err error) {
 	if f.srv == nil && f.tn == nil {
 		return
 	}
+	if f.fetch {
+		go func() {
+			if listening && f.lastly != "" {
+				f.tellOutcome()
+			}
+			f.shutdown()
+		}()
+		return
+	}
 	if !listening || !f.pageIsListening() {
 		f.shutdown()
 		return
 	}
 	f.cur.OnFinalRead(func() { time.AfterFunc(f.m.cfg.FlushDelay, f.shutdown) })
 	time.AfterFunc(f.m.cfg.OutcomeCap, f.shutdown)
+}
+
+// tellOutcome sends the person how it ended: the page left the answer and has nobody to ask.
+func (f *Flow) tellOutcome() {
+	what := "Login to " + notify.Escape(f.Base.Host, 100)
+	title := "Login result: " + f.Base.Host
+	if p := f.purpose(); p != nil {
+		what, title = p.Title, p.Title+" result"
+	}
+	st := f.cur.Status()
+	text := map[string]string{api.StateDone: "done.", api.StateRejected: "rejected, as you asked. The AI agent has been told."}[st.State]
+	if text == "" {
+		text = "failed. " + st.Message
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), f.m.cfg.OutcomeCap)
+	defer cancel()
+	if err := f.m.cfg.Notifier.Markdown(ctx, title, "**"+what+"**: "+text); err != nil {
+		f.logf("the outcome could not be sent: %s", notify.Redact(err.Error()))
+	}
 }
 
 // pageIsListening reports whether a human round was open when the login ended, so a page may still poll.

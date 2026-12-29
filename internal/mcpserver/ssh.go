@@ -19,7 +19,6 @@ import (
 	"github.com/LeafAI/securl/internal/approval"
 	"github.com/LeafAI/securl/internal/audit"
 	"github.com/LeafAI/securl/internal/flow"
-	"github.com/LeafAI/securl/internal/keyring"
 	"github.com/LeafAI/securl/internal/site"
 	"github.com/LeafAI/securl/internal/sshagent"
 	"github.com/LeafAI/securl/internal/sshkeys"
@@ -52,8 +51,8 @@ func newSSHApprover(s *Server, c *core, unlock, seal flow.CodeSource) *sshApprov
 		ttl = sshAskTTL
 	}
 	cfg := flow.Config{
-		Keys:     keyring.NewMemoryPool(s.cfg.Keys.MaxUses, s.cfg.Keys.MaxAge),
-		Notifier: s.links, Origin: s.origin, Tunnels: s.tunnels, PageURL: s.cfg.Web.PageURL, TTL: ttl, Log: s.log,
+		Keys:     s.transportKeys(),
+		Notifier: s.links, Origin: s.origin, Tunnels: s.tunnels, Answers: s.answers, PageURL: s.cfg.Web.PageURL, TTL: ttl, Log: s.log,
 		Admit: func(_ site.Driver, base *url.URL, _ string) error {
 			if lim := s.limiter.Allow(site.Key(base)); lim != nil {
 				s.audit.Record(audit.Event{Event: "rate_limited", Site: "ssh_sign", Result: lim.Reason})

@@ -235,6 +235,11 @@ Operational alerts continue through DingTalk.
 
 Without `zulip_links:`, the default is DingTalk.
 
+With `zulip_links.answers` the page posts the encrypted answer to an incoming webhook of a private channel and the link bot polls the
+round's topic, instead of a tunnel to the local API. The same checks apply (one answer per round, the seal, the nonce, the time). The
+Zulip server sees the link and the ciphertext, and may keep both, so the one-shot password adds nothing against it and the private key is
+all that protects the answer: the key is an OpenPGP v6 key with an ML-KEM-768+X25519 subkey, made and kept in memory.
+
 Custom-robot webhook `https://oapi.dingtalk.com/robot/send?access_token=…`, with optional
 signing secret (`timestamp\nsecret` HMAC-SHA256, base64, url-encoded) and keyword/IP-allowlist
 compatible text. Sends a markdown message: site, requester ("agent asked for login"), the **round link** (one
