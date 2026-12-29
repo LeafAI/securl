@@ -50,3 +50,10 @@ func TestZulipLinksKeySources(t *testing.T) {
 		}
 	}
 }
+
+func TestALinkThatZulipWouldCutIsNotSent(t *testing.T) {
+	d := &zulipDM{userID: 1} // no client: nothing may be sent
+	if err := d.Markdown(t.Context(), "", strings.Repeat("x", zulipLongest+1)); err == nil {
+		t.Error("the person would get a link that does not work")
+	}
+}

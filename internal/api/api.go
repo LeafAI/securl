@@ -14,6 +14,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -290,29 +291,47 @@ func (s *Server) lookup(token string) *Round {
 }
 
 func (s *Server) submit(w http.ResponseWriter, req *http.Request, r *Round) {
+	body, err := io.ReadAll(io.LimitReader(req.Body, maxAnswer))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "read failed"})
+		return
+	}
+	q := req.URL.Query()
+	if code, msg := s.take(r, body, &q); msg != "" {
+		writeJSON(w, code, map[string]string{"error": msg})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+const maxAnswer = 64 << 10
+
+// Take accepts an answer that did not come over HTTP, under the same rules. It reports whether this was the round's answer.
+func (s *Server) Take(r *Round, body []byte) bool {
+	if len(body) > maxAnswer {
+		return false
+	}
+	_, msg := s.take(r, body, nil)
+	return msg == ""
+}
+
+// take opens an answer and hands it to who waits for the round. It returns an HTTP status and why it was refused, "" when it was not.
+func (s *Server) take(r *Round, body []byte, q *url.Values) (int, string) {
 	r.mu.Lock()
 	if r.done {
 		r.mu.Unlock()
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "round already completed"})
-		return
+		return http.StatusConflict, "round already completed"
 	}
 	r.attempts++
 	tooMany := r.attempts > 20
 	r.mu.Unlock()
 	if tooMany {
-		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many attempts"})
-		return
+		return http.StatusTooManyRequests, "too many attempts"
 	}
 
-	body, err := io.ReadAll(io.LimitReader(req.Body, 64<<10))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "read failed"})
-		return
-	}
 	outer, err := s.key.Decrypt(body)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "cannot decrypt (wrong public key?)"})
-		return
+		return http.StatusBadRequest, "cannot decrypt (wrong public key?)"
 	}
 	s.mu.Lock()
 	factor := s.factor
@@ -322,33 +341,29 @@ func (s *Server) submit(w http.ResponseWriter, req *http.Request, r *Round) {
 	if !ok {
 		// One answer for every way a seal can fail (not sealed, wrong password, other round or site, tampering), so
 		// that a probing client learns nothing about which layer rejected it.
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "submission refused"})
-		return
+		return http.StatusBadRequest, "submission refused"
 	}
 	var sub Submission
 	if err := json.Unmarshal(plain, &sub); err != nil {
 		zero(plain)
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "malformed payload"})
-		return
+		return http.StatusBadRequest, "malformed payload"
 	}
 	zero(plain)
-	if msg := s.validate(req, r, &sub); msg != "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": msg})
-		return
+	if msg := s.validate(q, r, &sub); msg != "" {
+		return http.StatusBadRequest, msg
 	}
 
 	r.mu.Lock()
 	if r.done {
 		r.mu.Unlock()
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "round already completed"})
-		return
+		return http.StatusConflict, "round already completed"
 	}
 	r.done = true
 	r.status = Status{State: StateWorking}
 	r.mu.Unlock()
 	r.wipe()
 	r.ch <- sub
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	return http.StatusOK, ""
 }
 
 // open takes the OpenPGP-decrypted envelope and opens the seal under this round's password, bound to this round's
@@ -376,12 +391,12 @@ func (r *Round) open(outer []byte, factor Factor, now time.Time) ([]byte, bool) 
 	return plain, true
 }
 
-func (s *Server) validate(req *http.Request, r *Round, sub *Submission) string {
-	q := req.URL.Query()
+// validate checks an opened answer; q is the query it was posted with, nil when it was not posted here.
+func (s *Server) validate(q *url.Values, r *Round, sub *Submission) string {
 	if sub.Action != ActionSubmit && sub.Action != ActionReject {
 		return "unknown action"
 	}
-	if sub.Mode != r.Mode || sub.Round != r.N || q.Get("mode") != r.Mode || q.Get("round") != strconv.Itoa(r.N) {
+	if sub.Mode != r.Mode || sub.Round != r.N || q != nil && (q.Get("mode") != r.Mode || q.Get("round") != strconv.Itoa(r.N)) {
 		return "mode/round mismatch"
 	}
 	if d := s.now().Sub(time.Unix(sub.TS, 0)); d > 2*time.Minute || d < -2*time.Minute {

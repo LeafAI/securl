@@ -74,6 +74,7 @@ func runDoctor(args []string) int {
 		} else {
 			report(true, "zulip links", fmt.Sprintf("direct messages to user %d", cfg.ZulipLinks.UserID))
 		}
+		doctorZulipAnswers(cfg, *doSend, report)
 	case cfg.DingTalk.Webhook != "":
 		sender = &notify.DingTalk{Webhook: cfg.DingTalk.Webhook, Secret: cfg.DingTalk.Secret, Keyword: cfg.DingTalk.Keyword, Mobiles: cfg.DingTalk.Mobiles}
 		report(true, "dingtalk webhook", "configured")

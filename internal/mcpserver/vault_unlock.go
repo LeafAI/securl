@@ -13,7 +13,6 @@ import (
 
 	"github.com/LeafAI/securl/internal/audit"
 	"github.com/LeafAI/securl/internal/flow"
-	"github.com/LeafAI/securl/internal/keyring"
 	"github.com/LeafAI/securl/internal/site"
 	"github.com/LeafAI/securl/internal/unlockguard"
 	"github.com/LeafAI/securl/internal/vault"
@@ -41,8 +40,8 @@ func newUnlocker(s *Server) *unlocker {
 	base, _ := url.Parse("https://" + unlockHost)
 	u := &unlocker{s: s, guard: unlockguard.New(unlockguard.Config{}), base: base}
 	u.mgr = flow.NewManager(flow.Config{
-		Keys:     keyring.NewMemoryPool(s.cfg.Keys.MaxUses, s.cfg.Keys.MaxAge),
-		Notifier: s.links, Origin: s.origin, LinkViaAgent: s.linkViaAgent(), Tunnels: s.tunnels, PageURL: s.cfg.Web.PageURL, TTL: s.cfg.Vault.UnlockTTL, Log: s.log,
+		Keys:     s.transportKeys(),
+		Notifier: s.links, Origin: s.origin, LinkViaAgent: s.linkViaAgent(), Tunnels: s.tunnels, Answers: s.answers, PageURL: s.cfg.Web.PageURL, TTL: s.cfg.Vault.UnlockTTL, Log: s.log,
 		OnTunnel: func(f *flow.Flow, provider string, attempts int) {
 			s.audit.Record(audit.Event{Event: "tunnel", Site: "vault", Tunnel: provider, Attempts: attempts})
 		},

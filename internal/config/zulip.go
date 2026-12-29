@@ -205,6 +205,15 @@ type ZulipLinks struct {
 	Email      string `yaml:"email"`
 	UserID     int64  `yaml:"user_id"`
 	APIKeyFile string `yaml:"api_key_file,omitempty"`
+	// Answers, when set, brings what is typed on the page back through a channel instead of a tunnel.
+	Answers *ZulipAnswers `yaml:"answers,omitempty"`
+}
+
+// ZulipAnswers is a private channel and the API key of an incoming webhook bot that posts to it. The key is in every link, so the bot
+// must be of that type: it can send, and can read nothing.
+type ZulipAnswers struct {
+	Channel    string `yaml:"channel"`
+	APIKeyFile string `yaml:"api_key_file,omitempty"` // default: zulip-answers.key beside the configuration
 }
 
 func (z ZulipLinks) Validate() error {
@@ -213,6 +222,9 @@ func (z ZulipLinks) Validate() error {
 	}
 	if z.UserID <= 0 {
 		return fmt.Errorf("zulip_links.user_id: give one positive numeric recipient ID")
+	}
+	if z.Answers != nil && (strings.TrimSpace(z.Answers.Channel) == "" || len(z.Answers.Channel) > 60) {
+		return fmt.Errorf("zulip_links.answers.channel: give the name of a private channel (at most 60 characters)")
 	}
 	return nil
 }

@@ -328,6 +328,9 @@ verify the test arrives in your DM before restarting securl. The bot works while
 Team alerts continue to use DingTalk. The separate `zulip:` channel tools cannot access these DMs.
 See [the operating guide](docs/OPERATING.md#zulip-direct-messages) for setup and key rotation.
 
+`zulip_links.answers` also brings what you type back through a private Zulip channel, so that no tunnel is needed. See
+[Answers through Zulip](docs/OPERATING.md#answers-through-zulip-without-a-tunnel).
+
 ## Recognize the request's source
 
 DingTalk titles include the securl hostname. Both DingTalk and Zulip messages include **Request origin (securl host)**:

@@ -6,7 +6,7 @@
 // (parameter "t"), a code typed by the person (a long-period TOTP code from their authenticator) is stretched
 // (PBKDF2) and mixed into the AES key as well; the code itself is never sent anywhere.
 (function () {
-  const PAGE_VERSION = '5';
+  const PAGE_VERSION = '6';
   const $ = (id) => document.getElementById(id);
 
   // Refuse to run inside a frame (a hostile page could otherwise overlay or frame it).
@@ -194,7 +194,8 @@
   function parseSecret(x) {
     let apiUrl;
     try { apiUrl = new URL(x.u || ''); } catch (e) { throw new Error('Bad API address in link.'); }
-    if (apiUrl.username || apiUrl.password || apiUrl.search || apiUrl.hash) throw new Error('Bad API address in link.');
+    const zulip = isZulipHook(apiUrl);
+    if (apiUrl.username || apiUrl.password || (apiUrl.search && !zulip) || apiUrl.hash) throw new Error('Bad API address in link.');
     if (apiUrl.protocol !== 'https:' && apiUrl.protocol !== 'http:') throw new Error('Bad API address in link.');
     // A page served over https cannot talk to plain http (mixed content); say so instead of failing later.
     if (apiUrl.protocol === 'http:' && location.protocol === 'https:') {
@@ -203,8 +204,15 @@
     let password;
     try { password = typeof x.s === 'string' ? b64urlToBytes(x.s) : x.s; } catch (e) { password = new Uint8Array(0); }
     if (!password || password.length !== PASSWORD_BYTES) throw new Error('The link is incomplete (no one-time seal password).');
-    return { site: String(x.site || '').slice(0, 200), api: apiUrl.href.replace(/\/+$/, ''), origin: apiUrl.origin, password,
+    return { site: String(x.site || '').slice(0, 200), api: apiUrl.href.replace(/\/+$/, ''), zulip, origin: apiUrl.origin, password,
       authorize: typeof x.a === 'string' ? x.a : '', authorizeHost: typeof x.h === 'string' ? x.h : '' };
+  }
+
+  // isZulipHook says whether an address is an incoming webhook of a Zulip server, with a key, a channel and a topic and nothing else.
+  // The encrypted answer is left there, for securl to fetch.
+  function isZulipHook(u) {
+    const q = [...u.searchParams.keys()].sort().join();
+    return u.protocol === 'https:' && u.pathname === '/api/v1/external/json' && q === 'api_key,stream,topic';
   }
 
   // oauthLink decides whether an address may be shown as a link, and what to show. It is the one place on this page where text that came
@@ -428,7 +436,7 @@
     $('title').textContent = fixed ? label : label + ' - ' + (siteLabel || 'site');
     $('d-site').textContent = fixed ? 'The login vault (everything login keeps)' : (siteLabel || '(not given)');
     $('d-mode').textContent = label + ' (step ' + ctx.round + ')';
-    $('d-host').textContent = new URL(ctx.api).host;
+    $('d-host').textContent = new URL(ctx.api).host + (ctx.zulip ? ' (Zulip)' : '');
     $('d-fpr').textContent = grouped(ctx.fpr);
     // The same last 16 hex digits appear in the link message ("Key").
     $('d-code').textContent = grouped(ctx.fpr.slice(-16));
@@ -616,6 +624,7 @@
     const envelope = JSON.stringify({ sealed: await seal(payload, nonce, factor), nonce });
     const message = await openpgp.createMessage({ text: envelope });
     const armored = await openpgp.encrypt({ message, encryptionKeys: ctx.key, format: 'armored' });
+    if (ctx.zulip) { await leaveInZulip(armored); return; }
     const submit = ctx.api + '/submit?mode=' + encodeURIComponent(ctx.mode) + '&round=' + ctx.round;
     let resp;
     try {
@@ -634,6 +643,34 @@
       let detail = '';
       try { detail = String((await resp.json()).error || '').slice(0, 120); } catch (e) { /* ignore */ }
       throw new Error('The login server refused the submission (' + resp.status + (detail ? ': ' + detail : '') + ').');
+    }
+  }
+
+  const ZULIP_MAX = 9500; // a longer message is cut by Zulip, and then cannot be opened
+  const ZULIP_TRIES = 4;
+
+  // leaveInZulip posts the encrypted answer to the channel. Posting it again after a failure is safe: securl takes the first one that
+  // opens, and only one. text/plain keeps the browser from asking the server for permission first, which Zulip refuses here.
+  async function leaveInZulip(armored) {
+    const body = JSON.stringify({ securl: armored });
+    if (body.length > ZULIP_MAX) throw new Error('What you typed is too long to be sent through Zulip.');
+    for (let i = 1; ; i++) {
+      let resp = null;
+      try {
+        resp = await fetch(ctx.api, {
+          method: 'POST', body, headers: { 'Content-Type': 'text/plain' },
+          cache: 'no-store', referrerPolicy: 'no-referrer', credentials: 'omit', redirect: 'error',
+        });
+      } catch (e) { /* not reached, or the reply was lost */ }
+      if (resp && resp.ok) return;
+      if (resp && resp.status < 500 && resp.status !== 429) {
+        let detail = '';
+        try { detail = String((await resp.json()).msg || '').slice(0, 120); } catch (e) { /* ignore */ }
+        throw new Error('Zulip refused the answer (' + resp.status + (detail ? ': ' + detail : '') + '). Ask the owner of securl to run: securl doctor -send');
+      }
+      if (i >= ZULIP_TRIES) throw new Error('Could not reach Zulip. Check your connection and submit again.');
+      say('Zulip did not answer. Trying again...');
+      await new Promise((r) => setTimeout(r, 1000 * i));
     }
   }
 
@@ -756,6 +793,10 @@
       await send(action, fields, reason);
       $('form').querySelectorAll('input,textarea').forEach((e) => { e.value = ''; e.disabled = true; });
       fields = null;
+      if (ctx.zulip) {
+        say('Sent. You can close this page: the result comes as a message in Zulip.', 'ok');
+        return;
+      }
       say('Sent. Waiting for the result...');
       await poll();
     } catch (e) {

@@ -422,6 +422,14 @@ func (c *Config) applyDefaults(dir string) {
 	if z := c.ZulipLinks; z != nil && z.APIKeyFile != "" && !filepath.IsAbs(z.APIKeyFile) {
 		z.APIKeyFile = filepath.Join(dir, z.APIKeyFile)
 	}
+	if z := c.ZulipLinks; z != nil && z.Answers != nil {
+		if z.Answers.APIKeyFile == "" {
+			z.Answers.APIKeyFile = "zulip-answers.key"
+		}
+		if !filepath.IsAbs(z.Answers.APIKeyFile) {
+			z.Answers.APIKeyFile = filepath.Join(dir, z.Answers.APIKeyFile)
+		}
+	}
 	if len(c.Tunnel.Order) == 0 {
 		c.Tunnel.Order = []string{"pinggy", "localhost.run", "serveo", "tunnl"}
 	}

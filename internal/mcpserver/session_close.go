@@ -17,7 +17,6 @@ import (
 	"github.com/LeafAI/securl/internal/dbsite"
 	"github.com/LeafAI/securl/internal/dingtalksite"
 	"github.com/LeafAI/securl/internal/flow"
-	"github.com/LeafAI/securl/internal/keyring"
 	"github.com/LeafAI/securl/internal/ratelimit"
 	"github.com/LeafAI/securl/internal/redissite"
 	"github.com/LeafAI/securl/internal/remember"
@@ -82,8 +81,8 @@ func newCloser(s *Server, c *core, unlock, seal flow.CodeSource) *closer {
 	base, _ := url.Parse("https://" + closeHost)
 	cl := &closer{s: s, c: c, base: base, reqs: map[string]*closeReq{}}
 	cfg := flow.Config{
-		Keys:     keyring.NewMemoryPool(s.cfg.Keys.MaxUses, s.cfg.Keys.MaxAge),
-		Notifier: s.links, Origin: s.origin, LinkViaAgent: s.linkViaAgent(), Tunnels: s.tunnels, PageURL: s.cfg.Web.PageURL, TTL: s.cfg.Web.TTL, Log: s.log,
+		Keys:     s.transportKeys(),
+		Notifier: s.links, Origin: s.origin, LinkViaAgent: s.linkViaAgent(), Tunnels: s.tunnels, Answers: s.answers, PageURL: s.cfg.Web.PageURL, TTL: s.cfg.Web.TTL, Log: s.log,
 		Admit: func(site.Driver, *url.URL, string) error {
 			if lim := s.limiter.Allow(closeLimitKey); lim != nil {
 				s.audit.Record(audit.Event{Event: "rate_limited", Site: "session_close", Result: lim.Reason})
