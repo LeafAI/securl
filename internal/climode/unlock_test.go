@@ -71,9 +71,11 @@ func TestUnlockOfALockedDaemonAsksThePersonByLinkAndNeverTakesAPassphraseHere(t 
 	done := make(chan int, 1)
 	go func() { done <- r.unlock(t) }()
 	link := linkIn(t, rec, 1)
-	if page := browsertest.Drive(t, pages, browsertest.Fragment(link), "submit", `{"passphrase":"`+testPass+`"}`, "").Msg; !strings.Contains(page, "Done") {
-		t.Fatalf("the unlock page said %q", page)
+	res := browsertest.Drive(t, pages, browsertest.Fragment(link), "submit", `{"passphrase":"`+testPass+`"}`, "")
+	if !strings.Contains(res.Msg, "Done") {
+		t.Fatalf("the unlock page said %q", res.Msg)
 	}
+	browsertest.RequireAES256GCM(t, res.RequestBody)
 	if code := <-done; code != 0 {
 		t.Fatalf("exit %d\n%s%s", code, r.out.String(), r.errOut.String())
 	}

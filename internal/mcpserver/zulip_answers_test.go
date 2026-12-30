@@ -195,6 +195,11 @@ func TestAnswersComeBackThroughZulip(t *testing.T) {
 		t.Errorf("%d posted, %d deleted", len(c.posted), c.deleted)
 	}
 	for _, p := range c.posted {
+		var sent struct {
+			Answer string `json:"securl"`
+		}
+		json.Unmarshal([]byte(p), &sent)
+		browsertest.RequireAES256GCM(t, sent.Answer)
 		if strings.Contains(p, "passphrase") || !strings.Contains(p, "BEGIN PGP MESSAGE") {
 			t.Errorf("posted in the clear: %.80s", p)
 		}
