@@ -138,7 +138,7 @@ A tunnel serves exactly one login and nothing of it may outlive that login.
 What the person types passes through these layers, in this order. Each one is independent of the others.
 
 ```
-browser:  credential -> AES-256-GCM seal (one-shot password [+ sealing code]) -> envelope -> OpenPGP encrypt -> POST
+browser:  credential -> AES-256-GCM seal (one-shot password [+ sealing code]) -> envelope -> OpenPGP encrypt (AES-256-GCM, the key asks for it) -> POST
 server :  OpenPGP decrypt -> envelope -> AES-256-GCM open (same password [+ code], same context) -> validate -> use
 Link: the link's secret parameters are AES-256-GCM encrypted under the unlock code (when that factor is on)
 ```

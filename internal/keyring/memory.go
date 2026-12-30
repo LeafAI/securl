@@ -65,16 +65,25 @@ func (p *MemoryPool) Acquire() (*Key, error) {
 }
 
 func (p *MemoryPool) newEntity() (*openpgp.Entity, error) {
-	cfg := &packet.Config{Algorithm: packet.PubKeyAlgoEdDSA, Time: p.now}
+	cfg := p.keyConfig(packet.PubKeyAlgoEdDSA)
 	if p.PostQuantum {
-		cfg = &packet.Config{Algorithm: packet.PubKeyAlgoEd25519, V6Keys: true, Time: p.now}
+		cfg = p.keyConfig(packet.PubKeyAlgoEd25519)
+		cfg.V6Keys = true
 	}
 	ent, err := openpgp.NewEntity("securl", "", "securl@localhost", cfg)
 	if err != nil || !p.PostQuantum {
 		return ent, err
 	}
 	ent.Subkeys = nil // the X25519 one: nothing may be encrypted with that alone
-	return ent, ent.AddEncryptionSubkey(&packet.Config{Algorithm: packet.PubKeyAlgoMlkem768X25519, V6Keys: true, Time: p.now})
+	return ent, ent.AddEncryptionSubkey(&packet.Config{Algorithm: packet.PubKeyAlgoMlkem768X25519, V6Keys: true, Time: p.now,
+		DefaultCipher: cfg.DefaultCipher, AEADConfig: cfg.AEADConfig})
+}
+
+// keyConfig makes a key that asks whoever encrypts to it for AES-256 in GCM mode. The page does as the key asks; without the
+// request it takes AES-128.
+func (p *MemoryPool) keyConfig(algo packet.PublicKeyAlgorithm) *packet.Config {
+	return &packet.Config{Algorithm: algo, Time: p.now, DefaultCipher: packet.CipherAES256,
+		AEADConfig: &packet.AEADConfig{DefaultMode: packet.AEADModeGCM}}
 }
 
 // Forget drops the key in use; the next Acquire makes a new one.

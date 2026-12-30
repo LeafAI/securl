@@ -73,7 +73,7 @@ The page can leave the encrypted answer in a private channel, where the link bot
 - When the channel cannot be read, a tunnel is used, as without this.
 - The result comes as a message: the page cannot ask how it ended. An answer that was wrong brings a new link.
 - **Zulip keeps what it carries.** It has the link and the encrypted answer; what it does not have is the private key, which never leaves
-  the memory of securl. The answers are therefore encrypted with ML-KEM-768 and X25519 together. securl deletes an answer it has taken
+  the memory of securl. The answers are therefore encrypted with ML-KEM-768 and X25519 together, and the data with AES-256-GCM. securl deletes an answer it has taken
   if the organization lets the bot do that, and logs when it does not.
 - Whoever has a link can post to the channel until you make a new key for the webhook bot. securl takes only what opens for the round
   that is waiting.
