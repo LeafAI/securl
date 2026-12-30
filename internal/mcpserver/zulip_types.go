@@ -22,10 +22,11 @@ type ZulipChannelInfo struct {
 }
 
 type ZulipSendInput struct {
-	Server  string `json:"server" jsonschema:"A server name from zulip_targets."`
-	Channel string `json:"channel" jsonschema:"A channel name from zulip_targets (the owner's name for it, never Zulip's own name or id)."`
-	Topic   string `json:"topic" jsonschema:"The topic to write under: the title of the conversation, one line of at most 60 characters. Everyone in the channel sees it. A topic that does not exist yet is created, so choose one deliberately: a different topic is a different conversation."`
-	Text    string `json:"text" jsonschema:"The message. Zulip shows it as Markdown, so write plain text unless you mean formatting. Nobody can be mentioned: text with @**name**, @_**name**, @*group* or @**all** is refused. securl puts a line first that says an AI agent sent it; you cannot change that line."`
+	Server  string   `json:"server" jsonschema:"A server name from zulip_targets."`
+	Channel string   `json:"channel" jsonschema:"A channel name from zulip_targets (the owner's name for it, never Zulip's own name or id)."`
+	Topic   string   `json:"topic" jsonschema:"The topic to write under: the title of the conversation, one line of at most 60 characters. Everyone in the channel sees it. A topic that does not exist yet is created, so choose one deliberately: a different topic is a different conversation."`
+	Text    string   `json:"text,omitempty" jsonschema:"The message. Zulip shows it as Markdown, so write plain text unless you mean formatting. Nobody can be mentioned: text with @**name**, @_**name**, @*group* or @**all** is refused. securl puts a line first that says an AI agent sent it; you cannot change that line. May be left out when images are given."`
+	Images  []string `json:"images,omitempty" jsonschema:"Pictures to show under the text, each one the base64 of the file's content (never a path): PNG, JPEG, GIF or WebP, at most 4, each at most 5 MiB. On the command line, --image takes a file. Everyone in the channel sees them and they cannot be unsent: send only pictures the user asked you to send, and none that shows a secret."`
 }
 
 type ZulipSendOutput struct {

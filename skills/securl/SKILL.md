@@ -545,6 +545,8 @@ carries a credential. With no arguments (or only `-config`), `securl` is still t
   (the title of the conversation: one line of at most 60 characters, seen by everyone; a different topic is a different conversation, and a
   new one is created if it does not exist). securl puts a line first that says an AI agent sent it. Nobody can be mentioned: `@**name**`,
   `@_**name**`, `@*group*` and `@**all**` are refused, not edited. A message cannot be unsent: send only what the user asked for.
+  `--image <file>` adds a picture (repeatable, up to 4; PNG, JPEG, GIF or WebP, 5 MiB each), and `--text` may then be left
+  out. The command reads the file as you. Look at a picture before sending it: it can show a secret, and cannot be unsent.
 - `securl zulip read --server <name> --channel <name> [--topic <topic>] [--limit <n>] [--after-message-id <id>] [--wait <n>] [--wait-message <n>]` returns the newest messages,
   oldest first, each with its topic; with `--topic` only that conversation. Nothing is consumed: pass the last `message_id` you were given as
   `--after-message-id` to read on. With `--wait` it polls up to `n` seconds (at most 25) for a newer message, or with `--wait-message` until `n`
@@ -728,7 +730,8 @@ name a `server` and a `channel`; you never give a site, an email, a key or Zulip
 
 1. No session (`has_session: false`, or `no_session`): `session_open` with `url: "zulip://<server>"` and a `reason`. A person types the
    bot's API key on the usual page. Wait with `session_wait`, as for any login.
-2. `zulip_send` with `server`, `channel`, `topic` and `text`. Choose the topic deliberately: reuse the topic of the conversation you are
+2. `zulip_send` with `server`, `channel`, `topic` and `text`. For a picture, use the command line, `--image file` (repeatable):
+   the `images` field takes base64, which is far too long to write out by hand. Send one only when the user asked, and look at it first: a screenshot can show a secret. Choose the topic deliberately: reuse the topic of the conversation you are
    answering (a read shows each message's `topic`), or name a new one for a new matter; one line of at most 60 characters. **Everyone in
    the channel sees the topic, so put nothing private in it.** securl puts a first paragraph in front of the text that says an AI agent
    sent it and from which machine, and you cannot change that. **Nobody can be mentioned:** a topic or text with `@**name**`,

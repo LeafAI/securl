@@ -36,15 +36,18 @@ type Event struct {
 	SQLBytes     int      `json:"sql_bytes,omitempty"` // size of submitted SQL, never its text
 	SQLHash      string   `json:"sql_sha256,omitempty"`
 	Workflow     int      `json:"workflow_id,omitempty"`
-	Method       string   `json:"method,omitempty"`     // request: the HTTP method
-	Path         string   `json:"path,omitempty"`       // request: the path, never the query string
-	Status       int      `json:"status,omitempty"`     // request: the site's HTTP status
-	Bytes        int      `json:"bytes,omitempty"`      // request: size of the answer the site sent
-	Delivery     string   `json:"delivery,omitempty"`   // human_round: how the link reached the person, dingtalk | zulip | agent; never the link
-	Keys         []string `json:"keys,omitempty"`       // session_close_*: the names of the sessions (a site, or db://target), never anything they hold
-	Count        int      `json:"count,omitempty"`      // session_close_*, telegram_read, request (WebSocket): how many sessions, or messages
-	Bot          string   `json:"bot,omitempty"`        // telegram_*: the bot's name in the configuration (never its token)
-	Chat         string   `json:"chat,omitempty"`       // telegram_*: the chat's name in the configuration (never its id)
+	Method       string   `json:"method,omitempty"`   // request: the HTTP method
+	Path         string   `json:"path,omitempty"`     // request: the path, never the query string
+	Status       int      `json:"status,omitempty"`   // request: the site's HTTP status
+	Bytes        int      `json:"bytes,omitempty"`    // request: size of the answer the site sent
+	Delivery     string   `json:"delivery,omitempty"` // human_round: how the link reached the person, dingtalk | zulip | agent; never the link
+	Keys         []string `json:"keys,omitempty"`     // session_close_*: the names of the sessions (a site, or db://target), never anything they hold
+	Count        int      `json:"count,omitempty"`    // session_close_*, telegram_read, request (WebSocket): how many sessions, or messages
+	Bot          string   `json:"bot,omitempty"`      // telegram_*: the bot's name in the configuration (never its token)
+	Chat         string   `json:"chat,omitempty"`     // telegram_*: the chat's name in the configuration (never its id)
+	Images       int      `json:"images,omitempty"`   // zulip_send: pictures, their size together and a hash of them
+	ImageBytes   int      `json:"image_bytes,omitempty"`
+	ImageHash    string   `json:"image_hash,omitempty"`
 	TextBytes    int      `json:"text_bytes,omitempty"` // telegram_send: size of the text, never the text
 	TextHash     string   `json:"text_sha256,omitempty"`
 	Server       string   `json:"server,omitempty"`        // zulip_*: the server's name in the configuration (never its site or key)

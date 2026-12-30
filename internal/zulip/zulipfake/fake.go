@@ -6,6 +6,7 @@ package zulipfake
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -55,6 +56,7 @@ type Server struct {
 	messages []Message
 	next     int64
 	sent     []Sent
+	uploads  []Upload
 	queries  []map[string]string
 	auths    []string
 	// MaxLength is the longest message the fake accepts, in characters (default 10000, Zulip's own).
@@ -168,6 +170,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.reply(w, 200, map[string]any{"result": "success", "msg": "", "user_id": b.ID, "email": b.Email, "full_name": b.Name, "is_bot": true})
 	case r.Method == http.MethodGet && r.URL.Path == "/api/v1/messages":
 		s.getMessages(w, r, b)
+	case r.Method == http.MethodPost && r.URL.Path == "/api/v1/user_uploads":
+		s.upload(w, r)
 	case r.Method == http.MethodPost && r.URL.Path == "/api/v1/messages":
 		s.postMessage(w, r, b)
 	default:
@@ -253,6 +257,32 @@ func (s *Server) getMessages(w http.ResponseWriter, r *http.Request, b *Bot) {
 			"timestamp": m.At.Unix(), "type": "stream", "display_recipient": m.Channel, "subject": m.Topic, "content_type": "text/x-markdown"})
 	}
 	s.reply(w, 200, map[string]any{"result": "success", "msg": "", "messages": msgs, "found_newest": true, "found_oldest": len(out) == len(matched)})
+}
+
+// Upload is one file that was put on the server.
+type Upload struct {
+	Name, Type string
+	Data       []byte
+}
+
+// Uploads returns the files put on the server, in order.
+func (s *Server) Uploads() []Upload {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]Upload(nil), s.uploads...)
+}
+
+func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
+	f, head, err := r.FormFile("file")
+	if err != nil {
+		s.fail(w, Failure{Status: 400, Msg: "You must specify a file to upload"})
+		return
+	}
+	defer f.Close()
+	data, _ := io.ReadAll(f)
+	s.uploads = append(s.uploads, Upload{Name: head.Filename, Type: head.Header.Get("Content-Type"), Data: data})
+	at := "/user_uploads/2/ab/" + strconv.Itoa(len(s.uploads)) + "/" + head.Filename
+	s.reply(w, 200, map[string]any{"result": "success", "msg": "", "url": at, "uri": at})
 }
 
 func (s *Server) postMessage(w http.ResponseWriter, r *http.Request, b *Bot) {
