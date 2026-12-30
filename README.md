@@ -474,19 +474,23 @@ and cannot recall a request that has already been sent.
 
 ![securl: production deployment architecture](docs/architecture.svg)
 
-`securl` runs as one process next to the agent (the nightly binary, `go install`, or the Docker image) and talks to the agent over stdio.
-Its config, key pool, encrypted sessions and audit log live in one private directory (a volume in Docker).
-Nothing listens on a public port: the only inbound path is the `ssh -R` tunnel that `login` itself opens, and it
-exists only while a person is being asked.
+`securl` runs next to the agent (the nightly binary, `go install`, or the Docker image), as an MCP server on stdio or as a
+daemon that the command line shares. Its config, encrypted vault and audit log live in one private directory (a volume in
+Docker); the keys that protect what you type are kept in memory only. Nothing listens on a public port.
 
-1. The agent calls `session_open(url)`; the session is opened and its use is described below.
-2. `login` sends one link through the configured bot.
-3. The person receives it in DingTalk or Zulip.
-4. The link opens the static page from GitHub Pages (or your own copy); it carries the key and tunnel address in
-   its `#fragment`, which the browser leaves out of its request to the page host.
-5. The page encrypts what the person types and posts it to the tunnel address; the provider sees ciphertext only.
-6. The tunnel forwards it to the one-shot API on `127.0.0.1`, where it is decrypted.
-7. The site driver runs the real login against the target site inside your network.
+1. The agent, or a `securl` command, asks for a session or sends a request.
+2. securl sends one link through the configured bot, when a person is needed.
+3. You open it from Zulip or DingTalk, and compare the key code.
+4. The link opens the static page from GitHub Pages (or your own copy). What it needs is in its `#fragment`, which the
+   browser leaves out of its request to the page host.
+5. The page encrypts what you type. With `zulip_links.answers` it posts it to a private Zulip channel; otherwise, or when
+   that channel cannot be read, to a tunnel address (`ssh -R`, only while you are being asked).
+6. securl reads the answer from the channel, or receives it through the tunnel on `127.0.0.1`, and decrypts it. Zulip and
+   the tunnel provider see ciphertext only.
+7. The site driver logs in, and requests go to the target inside your network with the credentials added by securl.
+
+When no link can be delivered or answered, the vault can still be unlocked with `securl unlock --terminal`. SSH keys in the
+vault are used through securl's agent socket, without leaving it.
 
 ## Security notes
 

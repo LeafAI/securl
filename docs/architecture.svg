@@ -1,110 +1,110 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 700" width="1100" height="700" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" role="img" aria-labelledby="t d">
-  <title id="t">login: production deployment architecture</title>
-  <desc id="d">An AI agent calls the login MCP server over stdio. login starts a one-shot API on localhost and an outbound SSH reverse tunnel, and sends one link through a DingTalk robot. The person opens the link, which loads a static page from GitHub Pages, and submits an encrypted credential through the tunnel. login decrypts it, performs the real login on the target site and returns the cookie or token to the agent.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 780" width="1180" height="780" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" role="img" aria-labelledby="t d">
+  <title id="t">securl: production deployment architecture</title>
+  <desc id="d">An AI agent or the command line asks securl for a session and sends requests through it; securl adds the credentials and removes them from the answers. Credentials, sessions and SSH keys are in an encrypted vault. To get a credential, securl sends a link to the person by Zulip or DingTalk. The page encrypts what is typed and returns it through a private Zulip channel, or through an SSH reverse tunnel. The vault can also be unlocked at a terminal.</desc>
   <defs>
     <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#334155"/></marker>
-    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#15803d"/></marker>
+    <marker id="p" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#7e22ce"/></marker>
+    <marker id="o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#c2410c"/></marker>
   </defs>
-  <rect width="1100" height="700" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
-  <text x="550" y="32" text-anchor="middle" font-size="18" font-weight="700" fill="#0f172a">login: production deployment</text>
-
-  <!-- zones -->
-  <rect x="20" y="52" width="560" height="496" rx="10" fill="#f8fafc" stroke="#64748b" stroke-width="1.5"/>
-  <text x="34" y="74" font-weight="700" fill="#334155">Your machine or container (one process per agent, config and keys in a volume)</text>
-  <rect x="20" y="568" width="560" height="96" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5" stroke-dasharray="6 4"/>
-  <text x="34" y="590" font-weight="700" fill="#334155">Corporate network</text>
-  <rect x="640" y="52" width="440" height="612" rx="10" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="6 4"/>
-  <text x="654" y="74" font-weight="700" fill="#334155">Internet</text>
-
-  <!-- agent -->
-  <rect x="40" y="108" width="150" height="62" rx="8" fill="#e0f2fe" stroke="#0369a1"/>
-  <text x="115" y="134" text-anchor="middle" font-weight="700" fill="#0c4a6e">AI agent</text>
-  <text x="115" y="152" text-anchor="middle" fill="#0c4a6e">MCP client</text>
-
-  <!-- local state -->
-  <rect x="40" y="230" width="190" height="236" rx="8" fill="#fef9c3" stroke="#a16207"/>
-  <text x="135" y="254" text-anchor="middle" font-weight="700" fill="#713f12">~/.config/login (0600)</text>
-  <g fill="#713f12">
-    <text x="54" y="282">config.yaml</text>
-    <text x="54" y="306">keys/  OpenPGP pool</text>
-    <text x="54" y="330">sessions.enc + key</text>
-    <text x="54" y="354">totp secrets (optional)</text>
-    <text x="54" y="378">audit.jsonl</text>
-    <text x="54" y="408" font-size="12">Docker: mount as a volume</text>
-    <text x="54" y="428" font-size="12">Never holds a password:</text>
-    <text x="54" y="446" font-size="12">only the login result.</text>
-  </g>
-
-  <!-- login server -->
-  <rect x="290" y="90" width="270" height="436" rx="10" fill="#dcfce7" stroke="#15803d" stroke-width="2"/>
-  <text x="425" y="114" text-anchor="middle" font-weight="700" font-size="15" fill="#14532d">login (MCP server, Go)</text>
-  <g fill="#ffffff" stroke="#15803d">
-    <rect x="306" y="128" width="238" height="42" rx="6"/>
-    <rect x="306" y="178" width="238" height="42" rx="6"/>
-    <rect x="306" y="228" width="238" height="42" rx="6"/>
-    <rect x="306" y="278" width="238" height="42" rx="6"/>
-    <rect x="306" y="328" width="238" height="42" rx="6"/>
-    <rect x="306" y="378" width="238" height="42" rx="6"/>
-    <rect x="306" y="428" width="238" height="42" rx="6" fill="#fff7ed" stroke="#c2410c"/>
-  </g>
-  <g fill="#14532d" font-size="12.5">
-    <text x="318" y="146" font-weight="700">Flow manager</text><text x="318" y="162">one flow per site, rate limits, audit</text>
-    <text x="318" y="196" font-weight="700">Key pool</text><text x="318" y="212">OpenPGP, each key 8 uses / 24 h</text>
-    <text x="318" y="246" font-weight="700">One-shot round API</text><text x="318" y="262">127.0.0.1, decrypt, nonce, 10 min TTL</text>
-    <text x="318" y="296" font-weight="700">Site drivers</text><text x="318" y="312">gitlab jenkins kibana kubesphere …</text>
-    <text x="318" y="346" font-weight="700">Session cache</text><text x="318" y="362">probed before every reuse</text>
-    <text x="318" y="396" font-weight="700">DingTalk notifier</text><text x="318" y="412">signed webhook, escaped text</text>
-    <text x="318" y="446" font-weight="700" fill="#9a3412">ssh -R child process</text><text x="318" y="462" fill="#9a3412">outbound only, no open port</text>
-  </g>
-
-  <!-- target sites -->
-  <rect x="40" y="602" width="520" height="48" rx="8" fill="#ffffff" stroke="#475569"/>
-  <text x="300" y="623" text-anchor="middle" fill="#0f172a" font-weight="700">GitLab · Jenkins · Kibana · KubeSphere · Nightingale · Archery</text>
-  <text x="300" y="640" text-anchor="middle" fill="#0f172a">SkyWalking · any site described in YAML</text>
-
-  <!-- internet boxes -->
-  <rect x="800" y="92" width="240" height="62" rx="8" fill="#e0e7ff" stroke="#4338ca"/>
-  <text x="920" y="118" text-anchor="middle" font-weight="700" fill="#312e81">DingTalk robot</text>
-  <text x="920" y="136" text-anchor="middle" fill="#312e81">one link + key code per round</text>
-
-  <rect x="800" y="188" width="240" height="62" rx="8" fill="#e0e7ff" stroke="#4338ca"/>
-  <text x="920" y="214" text-anchor="middle" font-weight="700" fill="#312e81">GitHub Pages (static page)</text>
-  <text x="920" y="232" text-anchor="middle" fill="#312e81">leafai.github.io/securl or self-hosted</text>
-
-  <rect x="790" y="292" width="260" height="84" rx="8" fill="#fce7f3" stroke="#be185d"/>
-  <text x="920" y="318" text-anchor="middle" font-weight="700" fill="#831843">The person's browser</text>
-  <text x="920" y="336" text-anchor="middle" fill="#831843">checks the key code, types the credential,</text>
-  <text x="920" y="352" text-anchor="middle" fill="#831843">encrypts it in the page, or presses Reject</text>
-
-  <rect x="790" y="430" width="260" height="104" rx="8" fill="#fff7ed" stroke="#c2410c" stroke-dasharray="5 4"/>
-  <text x="920" y="456" text-anchor="middle" font-weight="700" fill="#7c2d12">SSH tunnel provider</text>
-  <text x="920" y="474" text-anchor="middle" fill="#7c2d12">pinggy · localhost.run · serveo ·</text>
-  <text x="920" y="490" text-anchor="middle" fill="#7c2d12">tunnl.gg · your own server</text>
-  <text x="920" y="514" text-anchor="middle" font-size="12" fill="#7c2d12">untrusted: sees ciphertext only</text>
-
-  <!-- arrows -->
-  <g fill="none" stroke="#334155" stroke-width="1.8">
-    <path d="M190 128 H290" marker-end="url(#a)"/>
-    <path d="M290 152 H190" marker-end="url(#a)" stroke-dasharray="4 3"/>
-    <path d="M230 350 H290" marker-end="url(#a)" marker-start="url(#a)"/>
-    <path d="M560 398 H690 V123 H800" marker-end="url(#a)"/>
-    <path d="M1040 123 H1062 V334 H1050" marker-end="url(#a)"/>
-    <path d="M920 250 V292" marker-end="url(#a)"/>
-    <path d="M920 376 V430" marker-end="url(#a)"/>
-    <path d="M790 478 H560" marker-end="url(#a)" marker-start="url(#a)" stroke="#c2410c"/>
-    <path d="M425 526 V602" marker-end="url(#a)"/>
-  </g>
-  <path d="M800 219 H762 V320 H790" fill="none" stroke="#334155" stroke-width="1.8" marker-end="url(#a)" stroke-dasharray="4 3"/>
-
-  <!-- step badges and labels -->
-  <g font-size="12" fill="#0f172a">
-    <text x="198" y="120">① login(url)</text>
-    <text x="198" y="170">cookie / token</text>
-    <text x="580" y="388" text-anchor="start">② link</text>
-    <text x="1076" y="150" transform="rotate(90 1076 150)">③ message</text>
-    <text x="750" y="296" transform="rotate(-90 750 296)">④ loads page</text>
-    <text x="928" y="406">⑤ encrypted POST</text>
-    <text x="596" y="470">⑥ forwarded to 127.0.0.1</text>
-    <text x="436" y="570">⑦ real login flow (HTTPS)</text>
-  </g>
+  <rect x="0" y="0" width="1180" height="780" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="590" y="32" fill="#0f172a" font-size="18" font-weight="700" text-anchor="middle">securl: production deployment</text>
+  <rect x="20" y="52" width="640" height="578" rx="10" fill="#f8fafc" stroke="#64748b"/>
+  <text x="34" y="74" fill="#334155" font-weight="700">Your machine or container</text>
+  <rect x="20" y="652" width="640" height="108" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-dasharray="6 4"/>
+  <text x="34" y="674" fill="#334155" font-weight="700">Corporate network</text>
+  <rect x="780" y="52" width="380" height="708" rx="10" fill="#ffffff" stroke="#94a3b8" stroke-dasharray="6 4"/>
+  <text x="794" y="74" fill="#334155" font-weight="700">Internet</text>
+  <rect x="40" y="96" width="190" height="78" rx="8" fill="#e0f2fe" stroke="#0369a1"/>
+  <text x="135" y="126" fill="#0c4a6e" font-weight="700" text-anchor="middle">AI agent</text>
+  <text x="135" y="145" fill="#0c4a6e" text-anchor="middle">MCP client, or</text>
+  <text x="135" y="162" fill="#0c4a6e" text-anchor="middle">the securl command</text>
+  <rect x="40" y="214" width="190" height="78" rx="8" fill="#e0f2fe" stroke="#0369a1"/>
+  <text x="135" y="244" fill="#0c4a6e" font-weight="700" text-anchor="middle">ssh and git</text>
+  <text x="135" y="263" fill="#0c4a6e" text-anchor="middle">sign through securl’s</text>
+  <text x="135" y="280" fill="#0c4a6e" text-anchor="middle">SSH agent socket</text>
+  <rect x="40" y="332" width="190" height="200" rx="8" fill="#fef9c3" stroke="#a16207"/>
+  <text x="135" y="356" fill="#713f12" font-weight="700" text-anchor="middle">Encrypted vault</text>
+  <text x="54" y="382" fill="#713f12">remembered credentials</text>
+  <text x="54" y="403" fill="#713f12">TOTP secrets</text>
+  <text x="54" y="424" fill="#713f12">sessions</text>
+  <text x="54" y="445" fill="#713f12">SSH keys (Ed25519,</text>
+  <text x="54" y="466" fill="#713f12">  post-quantum hybrid)</text>
+  <text x="54" y="500" fill="#713f12" font-size="12">Locked at start: only the</text>
+  <text x="54" y="517" fill="#713f12" font-size="12">passphrase opens it.</text>
+  <rect x="40" y="546" width="190" height="62" rx="8" fill="#ffffff" stroke="#a16207"/>
+  <text x="135" y="571" fill="#713f12" text-anchor="middle">config.yaml</text>
+  <text x="135" y="591" fill="#713f12" text-anchor="middle">audit.jsonl</text>
+  <rect x="300" y="90" width="340" height="518" rx="10" fill="#dcfce7" stroke="#15803d" stroke-width="2"/>
+  <text x="470" y="114" fill="#14532d" font-size="15" font-weight="700" text-anchor="middle">securl (daemon or MCP server, Go)</text>
+  <rect x="316" y="128" width="308" height="46" rx="6" fill="#ffffff" stroke="#15803d"/>
+  <text x="328" y="147" fill="#14532d" font-size="12.5" font-weight="700">Request gateway</text>
+  <text x="328" y="164" fill="#14532d" font-size="12.5">adds credentials, removes them from answers</text>
+  <rect x="316" y="182" width="308" height="46" rx="6" fill="#ffffff" stroke="#15803d"/>
+  <text x="328" y="201" fill="#14532d" font-size="12.5" font-weight="700">Site drivers and tools</text>
+  <text x="328" y="218" fill="#14532d" font-size="12.5">web sites, databases, Redis, RocketMQ, chat</text>
+  <rect x="316" y="236" width="308" height="46" rx="6" fill="#ffffff" stroke="#15803d"/>
+  <text x="328" y="255" fill="#14532d" font-size="12.5" font-weight="700">Flow manager</text>
+  <text x="328" y="272" fill="#14532d" font-size="12.5">one login per site, approvals, rate limits</text>
+  <rect x="316" y="290" width="308" height="46" rx="6" fill="#ffffff" stroke="#15803d"/>
+  <text x="328" y="309" fill="#14532d" font-size="12.5" font-weight="700">Transport keys (memory only)</text>
+  <text x="328" y="326" fill="#14532d" font-size="12.5">OpenPGP; ML-KEM-768 for the Zulip route</text>
+  <rect x="316" y="344" width="308" height="46" rx="6" fill="#ffffff" stroke="#15803d"/>
+  <text x="328" y="363" fill="#14532d" font-size="12.5" font-weight="700">Link sender</text>
+  <text x="328" y="380" fill="#14532d" font-size="12.5">Zulip direct message or DingTalk</text>
+  <rect x="316" y="398" width="308" height="46" rx="6" fill="#ffffff" stroke="#15803d"/>
+  <text x="328" y="417" fill="#14532d" font-size="12.5" font-weight="700">SSH agent</text>
+  <text x="328" y="434" fill="#14532d" font-size="12.5">signs; the private key never leaves</text>
+  <rect x="316" y="452" width="308" height="46" rx="6" fill="#faf5ff" stroke="#7e22ce"/>
+  <text x="328" y="471" fill="#581c87" font-size="12.5" font-weight="700">Answer reader (preferred)</text>
+  <text x="328" y="488" fill="#581c87" font-size="12.5">reads the encrypted answer from Zulip</text>
+  <rect x="316" y="506" width="308" height="46" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+  <text x="328" y="525" fill="#9a3412" font-size="12.5" font-weight="700">One-shot API + ssh -R (fallback)</text>
+  <text x="328" y="542" fill="#9a3412" font-size="12.5">127.0.0.1, outbound only, proxy optional</text>
+  <rect x="316" y="562" width="308" height="32" rx="6" fill="#ffffff" stroke="#15803d" stroke-dasharray="4 3"/>
+  <text x="328" y="583" fill="#14532d" font-size="12.5">Terminal: securl unlock --terminal</text>
+  <rect x="40" y="688" width="600" height="54" rx="8" fill="#ffffff" stroke="#475569"/>
+  <text x="340" y="711" fill="#0f172a" font-weight="700" text-anchor="middle">GitLab · Jenkins · Kibana · KubeSphere · Nightingale · Archery · SkyWalking</text>
+  <text x="340" y="730" fill="#0f172a" text-anchor="middle">any site described in YAML · databases · Redis · RocketMQ</text>
+  <rect x="880" y="96" width="260" height="66" rx="8" fill="#e0e7ff" stroke="#4338ca"/>
+  <text x="1010" y="124" fill="#312e81" font-weight="700" text-anchor="middle">Zulip or DingTalk</text>
+  <text x="1010" y="143" fill="#312e81" text-anchor="middle">one link + key code per step</text>
+  <rect x="880" y="204" width="260" height="66" rx="8" fill="#e0e7ff" stroke="#4338ca"/>
+  <text x="1010" y="232" fill="#312e81" font-weight="700" text-anchor="middle">GitHub Pages (static page)</text>
+  <text x="1010" y="251" fill="#312e81" text-anchor="middle">leafai.github.io/securl or your copy</text>
+  <rect x="880" y="312" width="260" height="96" rx="8" fill="#fce7f3" stroke="#be185d"/>
+  <text x="1010" y="340" fill="#831843" font-weight="700" text-anchor="middle">Your browser</text>
+  <text x="1010" y="359" fill="#831843" text-anchor="middle">check the key code, type the secret;</text>
+  <text x="1010" y="376" fill="#831843" text-anchor="middle">the page encrypts it, or you</text>
+  <text x="1010" y="393" fill="#831843" text-anchor="middle">press Reject</text>
+  <rect x="880" y="452" width="260" height="66" rx="8" fill="#faf5ff" stroke="#7e22ce" stroke-width="1.5"/>
+  <text x="1010" y="480" fill="#581c87" font-weight="700" text-anchor="middle">Private Zulip channel</text>
+  <text x="1010" y="499" fill="#581c87" text-anchor="middle">keeps only ciphertext</text>
+  <rect x="880" y="556" width="260" height="90" rx="8" fill="#fff7ed" stroke="#c2410c" stroke-dasharray="5 4"/>
+  <text x="1010" y="581" fill="#7c2d12" font-weight="700" text-anchor="middle">SSH tunnel provider</text>
+  <text x="1010" y="600" fill="#7c2d12" text-anchor="middle">pinggy · localhost.run · serveo</text>
+  <text x="1010" y="617" fill="#7c2d12" text-anchor="middle">tunnl.gg · your own server</text>
+  <text x="1010" y="636" fill="#7c2d12" font-size="12" text-anchor="middle">sees ciphertext only</text>
+  <path d="M230 122 H300" fill="none" stroke="#334155" stroke-width="1.8" marker-end="url(#a)"/>
+  <text x="236" y="115" fill="#0f172a" font-size="12">① request</text>
+  <path d="M300 154 H230" fill="none" stroke="#334155" stroke-width="1.8" marker-end="url(#a)" stroke-dasharray="5 4"/>
+  <text x="236" y="171" fill="#0f172a" font-size="12">answer</text>
+  <path d="M230 253 H260 V421 H316" fill="none" stroke="#334155" stroke-width="1.8" marker-end="url(#a)"/>
+  <path d="M300 360 H230" fill="none" stroke="#334155" stroke-width="1.8" marker-end="url(#a)" marker-start="url(#a)"/>
+  <path d="M300 577 H230" fill="none" stroke="#334155" stroke-width="1.8" marker-end="url(#a)"/>
+  <path d="M624 367 H720 V129 H880" fill="none" stroke="#334155" stroke-width="1.8" marker-end="url(#a)"/>
+  <text x="652" y="359" fill="#0f172a" font-size="12">② link</text>
+  <path d="M1140 129 H1154 V360 H1140" fill="none" stroke="#334155" stroke-width="1.8" marker-end="url(#a)"/>
+  <text x="1012" y="188" fill="#0f172a" font-size="12">③ you open it</text>
+  <path d="M1010 270 V312" fill="none" stroke="#334155" stroke-width="1.8" marker-end="url(#a)"/>
+  <text x="1018" y="295" fill="#0f172a" font-size="12">④ loads the page</text>
+  <path d="M880 392 H830 V485 H880" fill="none" stroke="#7e22ce" stroke-width="1.8" marker-end="url(#p)"/>
+  <text x="838" y="438" fill="#581c87" font-size="12">⑤ post</text>
+  <path d="M880 475 H624" fill="none" stroke="#7e22ce" stroke-width="1.8" marker-end="url(#p)"/>
+  <text x="690" y="467" fill="#581c87" font-size="12">⑥ securl reads it</text>
+  <path d="M880 372 H804 V601 H880" fill="none" stroke="#c2410c" stroke-width="1.8" marker-end="url(#o)" stroke-dasharray="5 4"/>
+  <text x="812" y="546" fill="#9a3412" font-size="12">or ⑤</text>
+  <path d="M880 618 H700 V529 H624" fill="none" stroke="#c2410c" stroke-width="1.8" marker-end="url(#o)" stroke-dasharray="5 4"/>
+  <text x="712" y="638" fill="#9a3412" font-size="12">forwarded to 127.0.0.1</text>
+  <path d="M470 608 V688" fill="none" stroke="#334155" stroke-width="1.8" marker-end="url(#a)"/>
+  <text x="482" y="645" fill="#0f172a" font-size="12">⑦ real login and requests (HTTPS)</text>
 </svg>
