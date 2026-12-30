@@ -157,6 +157,7 @@ func auditArguments(in any) map[string]any {
 		name("server", i.Server)
 		name("channel", i.Channel)
 		message(i.Text)
+		m["images"] = len(i.Images)
 	case ZulipReadInput:
 		name("server", i.Server)
 		name("channel", i.Channel)

@@ -1,6 +1,7 @@
 package climode
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +25,7 @@ const (
 	kStrMap               // --name key=value, repeated: a map of strings
 	kMultiMap             // --name key=value, repeated: a value, or a list when a key repeats
 	kStrList              // --name value, repeated: a list of strings, in the order given
+	kFiles                // --name file, repeated: a list of the files' content in base64 ("-" is standard input)
 )
 
 type field struct {
@@ -33,6 +35,13 @@ type field struct {
 	required bool
 	desc     string
 }
+
+// fileFields are the fields that hold the content of files, in base64. On the command line a file is named, and the command, which
+// runs as the person who typed it, reads it: the server never opens a file for anybody.
+var fileFields = map[string]string{"zulip_send": "images"}
+
+// maxFileRead stops a command from reading something endless; the server's own limits are lower.
+const maxFileRead = 16 << 20
 
 // command is the command-line shape of one tool, read from the tool's own input schema, so a field added to a tool
 // is a flag from the next build on and nothing here can fall out of step with it.
@@ -68,6 +77,9 @@ func newCommand(tool, title, desc string, schema *jsonschema.Schema) (*command, 
 			return nil, fmt.Errorf("%s: field %q: %w", tool, n, err)
 		}
 		f := field{name: n, flag: flagName(n), kind: k, required: required[n], desc: schema.Properties[n].Description}
+		if fileFields[tool] == n {
+			f.kind, f.flag = kFiles, strings.TrimSuffix(f.flag, "s")
+		}
 		c.fields = append(c.fields, f)
 	}
 	for i := range c.fields {
@@ -215,6 +227,13 @@ func (c *command) set(out map[string]any, f *field, raw string, stdin io.Reader)
 		}
 		prev, _ := out[f.name].([]any)
 		out[f.name] = append(append(make([]any, 0, len(prev)+1), prev...), v)
+	case kFiles:
+		b, err := fileContent(raw, stdin)
+		if err != nil {
+			return err
+		}
+		prev, _ := out[f.name].([]any)
+		out[f.name] = append(append(make([]any, 0, len(prev)+1), prev...), base64.StdEncoding.EncodeToString(b))
 	case kStrMap, kMultiMap:
 		k, v, ok := strings.Cut(raw, "=")
 		if !ok || k == "" {
@@ -223,6 +242,26 @@ func (c *command) set(out map[string]any, f *field, raw string, stdin io.Reader)
 		addPair(out, f, k, v)
 	}
 	return nil
+}
+
+func fileContent(path string, stdin io.Reader) ([]byte, error) {
+	r := stdin
+	if path != "-" {
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, fmt.Errorf("reading %s: %w", path, err)
+		}
+		defer f.Close()
+		r = f
+	}
+	b, err := io.ReadAll(io.LimitReader(r, maxFileRead+1))
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", path, err)
+	}
+	if len(b) > maxFileRead {
+		return nil, fmt.Errorf("%s is too large", path)
+	}
+	return b, nil
 }
 
 // addPair adds one name=value. A name given twice becomes a list, for the maps that take one.
@@ -283,6 +322,8 @@ func (c *command) help() string {
 		case kBool:
 		case kJSON:
 			line += " JSON"
+		case kFiles:
+			line += " file  (repeat it: once for each file, in order)"
 		case kStrList:
 			line += " string  (repeat it: once for each item, in order)"
 		case kStrMap, kMultiMap:

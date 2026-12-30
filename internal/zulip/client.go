@@ -165,16 +165,29 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	if form != nil {
 		body = strings.NewReader(form.Encode())
 	}
-	req, err := http.NewRequestWithContext(ctx, method, u, body)
+	kind := ""
+	if form != nil {
+		kind = "application/x-www-form-urlencoded"
+	}
+	req, err := c.request(ctx, method, u, body, kind)
+	if err != nil {
+		return nil, err
+	}
+	return c.answer(req)
+}
+
+// request is a request with the bot's key on it.
+func (c *Client) request(ctx context.Context, method, address string, body io.Reader, kind string) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, method, address, body)
 	if err != nil {
 		return nil, errors.New("zulip: the request could not be made")
 	}
 	req.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(c.email+":"+c.key)))
 	req.Header.Set("Accept", "application/json")
-	if form != nil {
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if kind != "" {
+		req.Header.Set("Content-Type", kind)
 	}
-	return c.answer(req)
+	return req, nil
 }
 
 func (c *Client) answer(req *http.Request) ([]byte, error) {

@@ -169,6 +169,7 @@ func (s *Server) zulipSend(ctx context.Context, _ *mcp.CallToolRequest, in Zulip
 	if n, sum := len(in.Text), sha256.Sum256([]byte(in.Text)); n > 0 {
 		ev.TextBytes, ev.TextHash = n, hex.EncodeToString(sum[:6])
 	}
+	auditImages(&ev, in.Images)
 	if terr != nil {
 		ev.Result = terr.Code
 	}
@@ -178,8 +179,12 @@ func (s *Server) zulipSend(ctx context.Context, _ *mcp.CallToolRequest, in Zulip
 
 func (s *Server) doZulipSend(ctx context.Context, in ZulipSendInput) (any, *ToolError) {
 	text := strings.TrimSpace(in.Text)
-	if text == "" {
+	if text == "" && len(in.Images) == 0 {
 		return nil, errf("invalid_argument", false, "text is empty")
+	}
+	images, terr := zulipImages(in.Images)
+	if terr != nil {
+		return nil, terr
 	}
 	if err := config.ValidZulipTopic(in.Topic); err != nil {
 		return nil, errf("invalid_argument", false, "topic: %v", err)
@@ -207,7 +212,7 @@ func (s *Server) doZulipSend(ctx context.Context, in ZulipSendInput) (any, *Tool
 	if slot == (slidewindow.Slot{}) {
 		return nil, rateLimitedErr(retry, fmt.Sprintf("the bot of %s has sent %d messages in %s", c.srv.Name, c.srv.SendLimit(), c.srv.SendWindow()))
 	}
-	id, err := c.client.Send(ctx, c.channel.Channel, in.Topic, s.telegramHeader()+"\n\n"+text)
+	id, err := sendZulip(ctx, c.client, c.channel.Channel, in.Topic, s.telegramHeader(), text, images)
 	if err != nil {
 		w.GiveBackSlot(slot) // nothing was sent, so nothing is counted
 		var rl *zulip.RateLimitedError
@@ -217,6 +222,22 @@ func (s *Server) doZulipSend(ctx context.Context, in ZulipSendInput) (any, *Tool
 		return nil, s.zulipErr(c, err)
 	}
 	return ZulipSendOutput{Sent: true, MessageID: id}, nil
+}
+
+// sendZulip uploads the pictures and posts one message that carries them.
+func sendZulip(ctx context.Context, client *zulip.Client, channel, topic, header, text string, images []zulipImage) (int64, error) {
+	parts := []string{header}
+	if text != "" {
+		parts = append(parts, text)
+	}
+	for _, img := range images {
+		at, err := client.Upload(ctx, img.name, img.mime, img.data)
+		if err != nil {
+			return 0, err
+		}
+		parts = append(parts, "["+img.name+"]("+at+")")
+	}
+	return client.Send(ctx, channel, topic, strings.Join(parts, "\n\n"))
 }
 
 // ---- zulip_read ----

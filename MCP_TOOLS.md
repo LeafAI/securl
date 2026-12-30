@@ -767,7 +767,10 @@ channels. The bot sees only channels it is subscribed to, and nothing that was s
 `zulip_targets` (no input) answers `{servers: [{name, has_session, send_limit, send_window_seconds, channels: [{name, read, send}]}]}`. It
 makes no request to Zulip and works while the vault is locked (`has_session` is then `false`).
 
-`zulip_send` takes `{server, channel, topic, text}` and answers `{sent, message_id}`. securl puts a first paragraph in front of the text,
+`zulip_send` takes `{server, channel, topic, text, images}` and answers `{sent, message_id}`. `images` is up to 4 pictures of at most
+5 MiB, each the base64 of a PNG, JPEG, GIF or WebP file (judged by its content, never a path); securl uploads them with the bot's key, names
+them itself and links them under the text, which may then be left out. On the command line, `--image shot.png` names a file, read by the
+command as you. The audit log keeps their number, size and a hash. A picture can show a secret, which securl cannot check. securl puts a first paragraph in front of the text,
 `[securl] AI agent message (via securl on <host>)`, which the agent cannot change or avoid, and a blank line after it so that Markdown cannot
 join it to the agent's text. The text is at most 9000 characters (`text_too_long` says by how much; a server with a lower limit is `text_too_long`
 too). **Nobody can be mentioned:** a topic or text that holds `@**name**`, `@_**name**`, `@*group*` or `@_*group*` (`@**all**` is one) is
