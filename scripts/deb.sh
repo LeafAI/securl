@@ -40,7 +40,7 @@ ln -s ../securl.service "$root/usr/lib/systemd/user/default.target.wants/securl.
 for script in postinst prerm; do
   install -m 0755 packaging/user-service.sh "$root/DEBIAN/$script"
 done
-install -m 0644 README.md THIRD_PARTY_NOTICES.md "$root/usr/share/doc/securl/"
+install -m 0644 LICENSE README.md THIRD_PARTY_NOTICES.md "$root/usr/share/doc/securl/"
 cat > "$root/DEBIAN/control" <<EOF
 Package: securl
 Version: $version

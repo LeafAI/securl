@@ -86,7 +86,7 @@ func TestDebPackageContainsBinaryAndPerUserService(t *testing.T) {
 		}
 	}
 	files := string(debTool(t, pkg, "-c"))
-	for _, want := range []string{"./usr/bin/securl", "./usr/lib/systemd/user/securl.service", "./usr/lib/systemd/user/default.target.wants/securl.service", "./usr/share/doc/securl/THIRD_PARTY_NOTICES.md"} {
+	for _, want := range []string{"./usr/bin/securl", "./usr/lib/systemd/user/securl.service", "./usr/lib/systemd/user/default.target.wants/securl.service", "./usr/share/doc/securl/LICENSE", "./usr/share/doc/securl/THIRD_PARTY_NOTICES.md"} {
 		if !strings.Contains(files, want) {
 			t.Errorf("package missing %s: %s", want, files)
 		}

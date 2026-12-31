@@ -71,7 +71,7 @@ func TestRpmPackageContentsAndUpgradeLifecycle(t *testing.T) {
 		t.Fatalf("unexpected package identity: %s", got)
 	}
 	files := rpmQuery(t, pkg, "-qpl")
-	for _, want := range []string{"/usr/bin/securl", "/usr/lib/systemd/user/securl.service", "/usr/lib/systemd/user/default.target.wants/securl.service", "/usr/libexec/securl/user-service", "/usr/share/doc/securl/THIRD_PARTY_NOTICES.md"} {
+	for _, want := range []string{"/usr/bin/securl", "/usr/lib/systemd/user/securl.service", "/usr/lib/systemd/user/default.target.wants/securl.service", "/usr/libexec/securl/user-service", "/usr/share/doc/securl/LICENSE", "/usr/share/doc/securl/THIRD_PARTY_NOTICES.md"} {
 		if !strings.Contains(files, want+"\n") {
 			t.Errorf("missing %s: %s", want, files)
 		}
