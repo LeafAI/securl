@@ -30,7 +30,8 @@ const unlockHost = "vault.invalid"
 // login flow manager is built from the vault's contents (the TOTP secrets) and so does not exist yet.
 type unlocker struct {
 	s     *Server
-	mgr   *flow.Manager
+	mu    sync.Mutex
+	flows *flow.Manager
 	guard *unlockguard.Guard
 	base  *url.URL
 	typed sync.Mutex // one typed passphrase is tried at a time, so that many at once cannot outrun the guard
@@ -39,9 +40,32 @@ type unlocker struct {
 func newUnlocker(s *Server) *unlocker {
 	base, _ := url.Parse("https://" + unlockHost)
 	u := &unlocker{s: s, guard: unlockguard.New(unlockguard.Config{}), base: base}
-	u.mgr = flow.NewManager(flow.Config{
+	u.flows = u.newFlows(nil, nil)
+	return u
+}
+
+func (u *unlocker) mgr() *flow.Manager { u.mu.Lock(); defer u.mu.Unlock(); return u.flows }
+
+// renew takes up, with the vault open, what is needed to ask for it again after it has locked itself: the bots and the one-time codes that
+// protect the link. An unlock that is under way is what opens the vault now, and keeps what it has.
+func (u *unlocker) renew(link, sealing flow.CodeSource) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.flows.Running(u.base) == nil {
+		u.flows = u.newFlows(link, sealing)
+	}
+}
+
+func (u *unlocker) newFlows(link, sealing flow.CodeSource) *flow.Manager {
+	s := u.s
+	ttl := s.cfg.Vault.UnlockTTL
+	if link != nil {
+		ttl = min(ttl, s.cfg.Web.TTL) // a link can carry only so many codes, and the configuration is checked for web.ttl
+	}
+	return flow.NewManager(flow.Config{
+		Unlock: link, Seal: sealing,
 		Keys:     s.transportKeys(),
-		Notifier: s.links, Origin: s.origin, LinkViaAgent: s.linkViaAgent(), Tunnels: s.tunnels, Answers: s.answers, PageURL: s.cfg.Web.PageURL, TTL: s.cfg.Vault.UnlockTTL, Log: s.log,
+		Notifier: s.links, Origin: s.origin, LinkViaAgent: s.linkViaAgent(), Tunnels: s.tunnels, Answers: s.answers, Devices: s.askDevices, OnDevice: s.onDevice, PageURL: s.cfg.Web.PageURL, TTL: ttl, Log: s.log,
 		OnTunnel: func(f *flow.Flow, provider string, attempts int) {
 			s.audit.Record(audit.Event{Event: "tunnel", Site: "vault", Tunnel: provider, Attempts: attempts})
 		},
@@ -55,7 +79,6 @@ func newUnlocker(s *Server) *unlocker {
 			Warning: "If you did not ask for the vault to be unlocked, ignore this message: nobody can open it without the passphrase.",
 		},
 	})
-	return u
 }
 
 // driver returns the driver that runs one unlock request.
@@ -79,6 +102,9 @@ func (d unlockDriver) Login(ctx context.Context, _ *url.URL, ask site.Asker, _ *
 		creds, err := ask.Ask(ctx, "vault", nil)
 		if err != nil {
 			return nil, err
+		}
+		if wake, ok := creds[flow.WakeField]; ok {
+			return u.wake(wake)
 		}
 		pass := creds["passphrase"]
 		err = u.s.UnlockWith(pass)
@@ -120,7 +146,7 @@ func (s *Server) UnlockTyped(passphrase string) error {
 	switch {
 	case err == nil:
 		u.guard.Succeeded()
-		u.mgr.CancelBase(site.Key(u.base))
+		u.mgr().CancelBase(site.Key(u.base))
 		result = "ok"
 	case errors.Is(err, vault.ErrWrongPassphrase):
 		u.guard.Failed()
@@ -132,7 +158,8 @@ func (s *Server) UnlockTyped(passphrase string) error {
 
 // vaultStatus reports the vault. It needs no unlock and shows nothing secret.
 func (s *Server) vaultStatus(_ context.Context, _ *mcp.CallToolRequest, _ Empty) (any, *ToolError) {
-	out := VaultStatusOutput{State: s.vault.State().String()}
+	state := s.vault.State()
+	out := VaultStatusOutput{State: state.String(), InTerminal: state == vault.Locked && s.needsTyping()}
 	if u := s.unlocker; u != nil {
 		st := u.guard.Status()
 		out.FailedAttempts = st.Failures
@@ -144,7 +171,7 @@ func (s *Server) vaultStatus(_ context.Context, _ *mcp.CallToolRequest, _ Empty)
 	return out, nil
 }
 
-func (u *unlocker) pending() *flow.Flow { return u.mgr.Running(u.base) }
+func (u *unlocker) pending() *flow.Flow { return u.mgr().Running(u.base) }
 
 // vaultUnlock asks the person to open the vault, or joins an unlock that is already waiting. It never sees the
 // passphrase: the person types it into the page, and only the server process reads it.
@@ -160,6 +187,11 @@ func (s *Server) vaultUnlock(ctx context.Context, req *mcp.CallToolRequest, in V
 		}
 		return VaultUnlockOutput{Status: "unlocked", AlreadyUnlocked: true}, nil
 	}
+	if s.needsTyping() {
+		e := errf(codeTypedUnlock, false, "securl has not been unlocked since it started, and sends nothing until a person has done that in a terminal")
+		e.Hint = unlockHintTyped
+		return nil, e
+	}
 	u := s.unlocker
 	if u == nil {
 		return nil, errf("internal", false, "remote unlock is not available")
@@ -168,7 +200,7 @@ func (s *Server) vaultUnlock(ctx context.Context, req *mcp.CallToolRequest, in V
 	// A call that names an unlock it started earlier gets that unlock's outcome, even when it has already ended (the
 	// person may have rejected it while the agent was not waiting).
 	if in.UnlockID != "" {
-		if f := u.mgr.Get(in.UnlockID); f != nil {
+		if f := u.mgr().Get(in.UnlockID); f != nil {
 			return s.awaitUnlock(ctx, req, f, max)
 		}
 	}
@@ -179,7 +211,10 @@ func (s *Server) vaultUnlock(ctx context.Context, req *mcp.CallToolRequest, in V
 		}
 		reason := clip(in.Reason, maxReasonBytes)
 		s.audit.Record(audit.Event{Event: "vault_unlock_requested", Reason: reason})
-		f = u.mgr.Start(u.driver(), u.base, reason, s.hc, nil)
+		if e := s.cannotWake(); e != nil {
+			return nil, e
+		}
+		f = u.mgr().Start(u.driver(), u.base, reason, s.hc, nil)
 	}
 	return s.awaitUnlock(ctx, req, f, max)
 }
@@ -218,7 +253,7 @@ func (s *Server) awaitUnlock(ctx context.Context, req *mcp.CallToolRequest, f *f
 		case <-timer.C:
 			return unlockPending(f, f.Snapshot()), nil
 		case <-tick.C:
-			s.progress(ctx, req, &n, "waiting for the person to type the vault passphrase (protected link sent)")
+			s.progress(ctx, req, &n, "waiting for the person to unlock the vault ("+s.asked()+")")
 		case <-ctx.Done():
 			return nil, stopped(ctx, toolVaultUnlock+" with unlock_id "+f.ID)
 		}

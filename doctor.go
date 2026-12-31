@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -68,8 +69,11 @@ func runDoctor(args []string) int {
 	switch {
 	case cfg.ZulipLinks != nil:
 		route = "zulip"
-		sender, err = notify.NewZulipLinks(*cfg.ZulipLinks, nil)
-		if err != nil {
+		sender, err = notify.NewZulipLinks(*cfg.ZulipLinks, nil, nil)
+		if errors.Is(err, notify.ErrNoKey) {
+			sender = nil
+			reportKeyInVault(cfg, "zulip links", fmt.Sprintf("direct messages to user %d", cfg.ZulipLinks.UserID), *doSend, report)
+		} else if err != nil {
 			report(false, "zulip links", err.Error())
 		} else {
 			report(true, "zulip links", fmt.Sprintf("direct messages to user %d", cfg.ZulipLinks.UserID))
@@ -256,7 +260,7 @@ func doctorVault(cfg *config.Config, report func(bool, string, string)) vault.St
 	case vault.NotInitialized:
 		report(false, "vault", "not initialized: run `securl vault init` (every secret securl keeps lives in the vault, and a server cannot log in to anything without it)")
 	case vault.Locked:
-		report(true, "vault", "locked at "+cfg.Vault.Dir+" (normal: a running server is opened with the vault_unlock tool)")
+		report(true, "vault", "locked at "+cfg.Vault.Dir+" (normal: `securl unlock` opens the daemon's)")
 	default:
 		report(true, "vault", "unlocked at "+cfg.Vault.Dir)
 	}

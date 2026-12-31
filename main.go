@@ -4,16 +4,17 @@
 //
 // Usage:
 //
-//	securl [-config file]        serve MCP over stdio (no arguments: this is what an MCP client starts)
+//	securl [-config file]        MCP over stdio, passed on to the running daemon (no arguments: this is what an MCP client starts)
 //	securl serve [-config file]  the same, by name
-//	securl [serve] -daemon      the same, and the daemon's socket too, from this one process (one vault, one unlock)
-//	securl unlock                ask the person to open the vault of the running daemon (by link, or here when no tunnel works)
+//	securl [serve] -daemon      serve MCP over stdio and be the daemon too, in this one process (a container)
+//	securl unlock                open the vault of the running daemon with the passphrase typed on this terminal
 //	securl daemon [-config file] the long-running process the commands below talk to (securl daemon status: is it running)
 //	securl <group> <command> ... run one tool from the command line (securl session open --url ...; see securl help)
 //	securl version               print the version
 //	securl page [dir]            write the static login page (to open locally instead of GitHub Pages)
 //	securl doctor [-tunnel] [-send]  check the setup, try the tunnel providers, send a test message
 //	securl config <command>      guided, validated editing of the config file (init, site add, set, show, ...)
+//	securl device <command>      register the approver app on a phone or computer (add), list and remove devices
 //	securl vault <command>       make the vault that holds every secret (init), look at it (status), change its passphrase (passwd)
 package main
 
@@ -72,6 +73,10 @@ func main() {
 		os.Exit(runConfig(os.Args[2:]))
 	}
 
+	if len(os.Args) > 1 && os.Args[1] == "device" {
+		os.Exit(runDevice(os.Args[2:]))
+	}
+
 	if len(os.Args) > 1 && os.Args[1] == "vault" {
 		os.Exit(runVault(os.Args[2:]))
 	}
@@ -119,7 +124,7 @@ func main() {
 	}
 
 	cfgPath := flag.String("config", config.DefaultPath(), "config file")
-	withDaemon := flag.Bool("daemon", false, "also serve the daemon's socket from this process, so that the commands of the command line and this MCP client share one vault and one unlock")
+	withDaemon := flag.Bool("daemon", false, "be the daemon too: serve this MCP client and the daemon's socket from this one process, instead of passing the client on to a running daemon")
 	flag.Parse()
 	log.SetOutput(os.Stderr) // stdout is the MCP transport
 
@@ -131,13 +136,20 @@ func main() {
 	// that comes straight after must not kill the process and leave the file behind.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if !*withDaemon {
+		if relayed, err := relayStdio(ctx, cfg); err != nil {
+			log.Fatalf("securl: %v", err)
+		} else if relayed {
+			return
+		}
+	}
 	// The socket is made before anything is served: a daemon that is already there is a reason not to start, said at once, and not
 	// a server that answers on stdio while the commands of the command line go to somebody else.
 	sock, err := openSocket(cfg, *withDaemon)
 	if err != nil {
 		log.Fatalf("%v", err)
 	}
-	srv, app, err := mcpserver.New(cfg, mcpserver.Options{})
+	srv, app, err := mcpserver.New(cfg, mcpserver.Options{TypedFirst: *withDaemon})
 	if err != nil {
 		sock.close()
 		log.Fatalf("setup: %v", err)

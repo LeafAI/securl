@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/LeafAI/securl/internal/config"
 	"github.com/LeafAI/securl/internal/totp"
 	"github.com/LeafAI/securl/internal/vault"
 )
@@ -586,5 +587,62 @@ func TestOnlyA256BitOldKeyIsAccepted(t *testing.T) {
 	}
 	if _, err := f.v.Get("session/https://g.example"); !errors.Is(err, vault.ErrNoEntry) {
 		t.Errorf("nothing from such a file is stored: %v", err)
+	}
+}
+
+const testBotKey = "bot-key-for-a-test-0123456789abcd"
+
+func TestBotKeysMoveIntoTheVaultAndANewFileReplacesThem(t *testing.T) {
+	f := newFixture(t)
+	f.paths.LinkBot, f.paths.AnswersBot = filepath.Join(f.dir, "links.key"), filepath.Join(f.dir, "answers.key")
+	write := func(path, key string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(key+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(f.paths.LinkBot, testBotKey)
+	write(f.paths.AnswersBot, testBotKey+"2")
+	rep, err := Run(f.v, f.paths)
+	if err != nil || rep.Bots != 2 || strings.Contains(rep.String(), testBotKey) {
+		t.Fatalf("%v: %s", err, rep)
+	}
+	for path, want := range map[string][2]string{f.paths.LinkBot: {config.ZulipLinkKeyName, testBotKey}, f.paths.AnswersBot: {config.ZulipAnswersKeyName, testBotKey + "2"}} {
+		if b, err := f.v.Get(want[0]); err != nil || string(b) != want[1] {
+			t.Errorf("%s: %q %v", want[0], b, err)
+		}
+		if exists(path) {
+			t.Errorf("%s is still there", path)
+		}
+	}
+	write(f.paths.LinkBot, testBotKey+"3")
+	if rep, _ := Run(f.v, f.paths); rep.Bots != 1 {
+		t.Errorf("a new key: %s", rep)
+	}
+	if b, _ := f.v.Get(config.ZulipLinkKeyName); string(b) != testBotKey+"3" {
+		t.Errorf("the old key stayed: %q", b)
+	}
+}
+
+type lossyPut struct{ *vault.Vault }
+
+func (lossyPut) Put(string, []byte) error { return nil } // pretends to store
+
+func TestABotKeyThatIsNotSafelyInTheVaultKeepsItsFile(t *testing.T) {
+	f := newFixture(t)
+	f.paths.LinkBot = filepath.Join(f.dir, "links.key")
+	for name, c := range map[string]struct {
+		key   string
+		store Store
+	}{"a store that loses it": {testBotKey, lossyPut{f.v}}, "not a key": {"no", f.v}} {
+		if err := os.WriteFile(f.paths.LinkBot, []byte(c.key), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if rep, _ := Run(c.store, f.paths); rep.Bots != 0 || len(rep.Skipped) != 1 {
+			t.Errorf("%s: %s", name, rep)
+		}
+		if b, _ := os.ReadFile(f.paths.LinkBot); string(b) != c.key {
+			t.Errorf("%s: the only copy of the key is gone", name)
+		}
 	}
 }

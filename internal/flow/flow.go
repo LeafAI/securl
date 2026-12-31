@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/LeafAI/securl/internal/api"
+	"github.com/LeafAI/securl/internal/device"
 	"github.com/LeafAI/securl/internal/keyring"
 	"github.com/LeafAI/securl/internal/notify"
 	"github.com/LeafAI/securl/internal/site"
@@ -71,6 +72,11 @@ type Answers interface {
 	Listen(ctx context.Context, topic string, take func(answer []byte) bool)
 }
 
+// Devices asks the registered devices and returns the first valid answer.
+type Devices interface {
+	Ask(ctx context.Context, r device.Request, ttl time.Duration) (device.Answer, device.Device, error)
+}
+
 // Purpose describes what a flow asks the person for, when that is not a login to a site. Without one, a flow is a login
 // request for the site's host, as it always was.
 type Purpose struct {
@@ -97,9 +103,16 @@ type Config struct {
 	LinkViaAgent bool
 	Tunnels      TunnelStarter
 	Answers      Answers // when set, tried before a tunnel
-	PageURL      string
-	TTL          time.Duration // per round
-	Grace        time.Duration // deprecated: the tunnel now closes when the page has read the outcome, or at OutcomeCap
+	// Devices, when set, returns who asks the registered devices, nil when there are none. While there is one, every round goes to the
+	// devices and no link is made; an error ends the round, and is never a reason for a link.
+	Devices func() (Devices, error)
+	// Hold, when set, is called when a round starts to wait for a person, and what it returns when the round is over.
+	Hold func() (release func())
+	// OnDevice, when set, is told which device answered.
+	OnDevice func(f *Flow, d device.Device, mode string, round int)
+	PageURL  string
+	TTL      time.Duration // per round
+	Grace    time.Duration // deprecated: the tunnel now closes when the page has read the outcome, or at OutcomeCap
 	// OutcomeCap is the longest the tunnel stays up after a login that ended while a page was listening (default
 	// 10 s): enough for the page's next poll to read the outcome. Every other ending closes the tunnel at once.
 	OutcomeCap time.Duration
@@ -658,7 +671,19 @@ func (f *Flow) AskAddress(ctx context.Context, mode string, addr site.OpenAddres
 }
 
 func (f *Flow) askRound(ctx context.Context, mode string, fields []site.Field, addr site.OpenAddress) (site.Credentials, error) {
+	if hold := f.m.cfg.Hold; hold != nil {
+		defer hold()()
+	}
 	f.set(Snapshot{Phase: "starting", Mode: mode, Round: f.rounds + 1})
+	if get := f.m.cfg.Devices; get != nil {
+		devices, err := get()
+		if err != nil {
+			return nil, fmt.Errorf("%w: the registered devices: %v", ErrNotify, err)
+		}
+		if devices != nil {
+			return f.askDevices(ctx, devices, mode, fields, addr)
+		}
+	}
 	if err := f.setup(ctx); err != nil {
 		return nil, err
 	}

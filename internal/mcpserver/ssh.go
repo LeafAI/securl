@@ -52,7 +52,7 @@ func newSSHApprover(s *Server, c *core, unlock, seal flow.CodeSource) *sshApprov
 	}
 	cfg := flow.Config{
 		Keys:     s.transportKeys(),
-		Notifier: s.links, Origin: s.origin, Tunnels: s.tunnels, Answers: s.answers, PageURL: s.cfg.Web.PageURL, TTL: ttl, Log: s.log,
+		Notifier: s.links, Origin: s.origin, Tunnels: s.tunnels, Answers: s.answers, Devices: s.askDevices, Hold: s.vault.Hold, OnDevice: s.onDevice, PageURL: s.cfg.Web.PageURL, TTL: ttl, Log: s.log,
 		Admit: func(_ site.Driver, base *url.URL, _ string) error {
 			if lim := s.limiter.Allow(site.Key(base)); lim != nil {
 				s.audit.Record(audit.Event{Event: "rate_limited", Site: "ssh_sign", Result: lim.Reason})
@@ -115,7 +115,7 @@ func (d sshDriver) Login(ctx context.Context, _ *url.URL, ask site.Asker, _ *htt
 		label = label[:closeLabelMax]
 	}
 	for try := 1; try <= sshTries; try++ {
-		creds, err := ask.Ask(ctx, "custom", []site.Field{{Name: sshField, Label: label}})
+		creds, err := ask.Ask(ctx, "custom", []site.Field{{Name: sshField, Label: label, Word: sshWord}})
 		if err != nil {
 			return nil, err
 		}
@@ -144,7 +144,7 @@ func sshBase(k sshkeys.Key) *url.URL {
 // askSSH asks a person whether the key may sign, and records the approval when the policy lets one last.
 func (s *Server) askSSH(ctx context.Context, c *core, k sshkeys.Key, what string, from sshagent.Caller) error {
 	// A link handed to an agent is not evidence that a person agreed, and a program waiting at a socket has nobody to hand it to.
-	if s.linkViaAgent() {
+	if s.linkViaAgent() && !s.hasDevice() {
 		return errors.New("approving an SSH signature needs a link bot (DingTalk or Zulip)")
 	}
 	shown := s.shownPeriod(approval.SSH)

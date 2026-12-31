@@ -4,8 +4,8 @@ A secure URL requestor for AI agents: an MCP server that gets an agent into site
 (GitLab, Jenkins, Kibana, KubeSphere, Nightingale v7, Archery, SkyWalking, and any site you describe in YAML). A person
 types the credential once, on a page opened from a protected link, and the agent never sees the password.
 
-Secrets are kept in an encrypted vault that is locked at start and opened by the person typing its passphrase
-(`vault_unlock`). The agent then uses a site through `request`: securl adds the credentials to the request and removes
+Secrets are kept in an encrypted vault. One daemon per user holds it; it starts locked, and a person opens it by typing the passphrase
+in a terminal (`securl unlock`). The command line and MCP clients all use that daemon. The agent then uses a site through `request`: securl adds the credentials to the request and removes
 them from the answer, so the agent never holds a cookie, a token or a password.
 
 First get the `securl` binary. Pick the way that fits the machine (`go version` tells you):
@@ -73,8 +73,8 @@ securl version
 - **Another copy of `securl` earlier on `PATH`** (a `go install` copy in `~/go/bin` comes before `/usr/local/bin` on many
   machines) is run instead of the package's: `command -v securl` shows it. Move it aside, do not rely on `PATH` order.
 - **What is running is locked.** The daemon starts with its vault shut: it holds no secret, and nothing is typed into the Installer.
-  The first time, run `securl vault init` (you choose the passphrase) and `securl config init`; then `securl unlock` sends you a link
-  and you type the passphrase on its page. Once you unlock it, every process of your account can use your sessions through the
+  The first time, run `securl vault init` (you choose the passphrase) and `securl config init`; then `securl unlock` asks
+  for the passphrase in the terminal. Before that the daemon sends nothing to anybody. Once you unlock it, every process of your account can use your sessions through the
   daemon (never a credential) until it locks again. `vault.idle_lock` sets how long that is (`securl config set vault.idle_lock 30m`);
   without it the vault stays open until the daemon stops. The daemon's own log is `~/Library/Logs/securl-daemon.log`,
   and macOS has a copy: see [Logs](#logs).
@@ -221,7 +221,7 @@ securl unlock
 
 The interactive setup is described below under "First run"; do not repeat it for an existing installation. A daemon
 loads its configuration at startup, so changes require an intentional restart, which locks the vault again. Unlock
-only on the page sent by DingTalk or Zulip (or the configured agent-delivered link), never by putting a password in a command.
+by typing the passphrase into `securl unlock` in a terminal, never by putting a password in a command.
 
 ### Logs
 
@@ -281,12 +281,14 @@ For clients that accept a JSON server configuration (use the actual binary path 
 }
 ```
 
-`securl` / `securl serve` is a stdio MCP server: the client must keep its process and transport open for the whole
-workflow. It does not attach to the **CLI daemon**; unlocking that daemon does not unlock a separately launched MCP
-server. **`securl -daemon`** (or `securl serve -daemon`) is the one process that serves both, from one server: one vault and
-one unlock for the agent and for the commands of the command line. It is off by default (see docs/OPERATING.md). On a single persistent MCP connection, call `vault_status`, `vault_unlock` when locked, `session_list`, then
-`session_open` / `session_wait` only when needed, followed by the requested tool. If an unlock returns `pending`, resume
-with `vault_unlock` and its returned `login_id` as `unlock_id`; do not create a new server process between these calls.
+Agents that can run commands do best with the command line (see [From the command line](#from-the-command-line)). For the others, `securl` /
+`securl serve` passes MCP on standard input and output to the **CLI daemon**, so there is one vault and one unlock for every client. It
+does not start a daemon: without one it ends and says so. While the vault has not been opened since the daemon started, `vault_unlock`
+answers `unlock_in_terminal`: run `securl unlock`. If an unlock returns `pending`, resume with `vault_unlock` and its returned
+`login_id` as `unlock_id`.
+
+**`securl -daemon`** (or `securl serve -daemon`) serves the MCP client and is the daemon too, in one process. It is for places with no
+session supervisor, such as a container (see docs/OPERATING.md).
 
 With contexts installed, first inspect `contexts server list`; add only when the name is absent:
 
@@ -297,11 +299,9 @@ contexts status
 contexts exec securl site_list '{}'
 ```
 
-**`contexts exec` creates a fresh connection and, for this stdio entry, a fresh securl process on every call.** When it
-exits the MCP server closes, including pending login tunnels; calling `vault_unlock` and then another tool through
-separate `exec` commands will not share an unlocked vault. Use a persistent contexts gateway/client connection for MCP
-workflows, or use securl's CLI against its running daemon. Also inspect the MCP JSON `isError` field: contexts may exit
-0 even when the tool failed. securl CLI commands instead return nonzero exit codes for errors (see below).
+`contexts exec` creates a fresh connection on every call. That does not matter to the vault or to a pending login: the daemon keeps them.
+Also inspect the MCP JSON `isError` field: contexts may exit 0 even when the tool failed. securl CLI commands instead return nonzero exit
+codes for errors (see below). A persistent gateway/client connection works as well.
 
 An agent skill that teaches install, update, setup and use is in [`skills/securl/SKILL.md`](skills/securl/SKILL.md). Copy
 the `skills/securl` directory into your client's skills directory (for Claude Code: `~/.claude/skills/securl/`).
@@ -322,7 +322,7 @@ zulip_links:
 
 Use the bot's API email and **your own numeric Zulip user ID**. Save only the bot API key in
 `zulip-links.key` beside the config file, with permissions `0600`. Run `securl doctor -send` and
-verify the test arrives in your DM before restarting securl. The bot works while the vault is locked.
+verify the test arrives in your DM. Then `securl vault migrate` moves the key into the vault and removes the file. Restart securl.
 
 `zulip_links:` takes priority over DingTalk and agent delivery. A failed send stays on that route.
 Team alerts continue to use DingTalk. The separate `zulip:` channel tools cannot access these DMs.
@@ -330,6 +330,21 @@ See [the operating guide](docs/OPERATING.md#zulip-direct-messages) for setup and
 
 `zulip_links.answers` also brings what you type back through a private Zulip channel, so that no tunnel is needed. See
 [Answers through Zulip](docs/OPERATING.md#answers-through-zulip-without-a-tunnel).
+
+## Answer in an app instead of on a page
+
+The **Securl Approver** app (`flutter/`, for Android, iOS and macOS) answers requests on your own device. securl signs each request and encrypts
+it to each registered device (ML-KEM-768 with X25519); the app signs the answer after a fingerprint, a face or the screen lock. Both only
+make outgoing requests to Zulip, which sees times and sizes and no names, reasons or answers.
+
+```
+securl device add --channel <private channel>   # shows a code to scan; then compare six digits
+securl device list
+securl device remove <id>
+```
+
+**While a device is registered, securl sends no link at all**, and a link that asks for your passphrase is false. After `vault.idle_lock` the app
+wakes the vault with a fingerprint and never asks for the passphrase. See [the operating guide](docs/OPERATING.md#devices).
 
 ## Recognize the request's source
 
@@ -783,7 +798,7 @@ securl archery run-sql --url https://archery.corp.example --instance x --databas
 - Every command, by the tool it runs: `securl session open|wait|list|close`, `securl site list`, `securl request`, `securl db
   targets|query|exec`, `securl telegram targets|send|read`, `securl zulip targets|send|read|follow`, `securl dingtalk targets|send`, `securl redis targets|query|exec`, `securl rocketmq targets|read`, `securl approvals status|end|policy`, `securl ssh key-list` and `securl archery instances|groups|query|run-sql|wait|workflow-status|cancel`. `securl session close`
   asks a person to confirm and waits for them. The flags of a command are `securl <group> <command> --help`. Besides the
-  tools: `securl ssh generate|import|export|policy|delete|list|public|env`, `securl vault init|status|passwd|migrate`, `securl unlock`, `securl daemon` (and `status`, `install`, `uninstall`),
+  tools: `securl ssh generate|import|export|policy|delete|list|public|env`, `securl vault init|status|passwd|migrate`, `securl device add|list|remove`, `securl unlock`, `securl daemon` (and `status`, `install`, `uninstall`),
   `securl doctor`, `securl config ...`, `securl page [dir]` (write the login page to a directory, to host it yourself),
   `securl serve` and `securl version`. `-config <file>` and `--no-daemon` may stand anywhere; `--wait=false` makes a command
   that would wait for a person print the pending answer and exit `4` at once.
@@ -796,29 +811,26 @@ securl archery run-sql --url https://archery.corp.example --instance x --databas
   standard error.** Exit codes: `0` answered, `1` the tool answered with an error (its JSON is the output), `2` the command
   line was wrong and nothing ran, `3` the configuration or the vault could not be set up, `4` still waiting for a person
   (the answer says how to continue: `securl session wait --login-id ...`).
-- **The vault without a daemon.** Each standalone command opens the vault for itself and locks it again when it ends; a session
-  one command opened is in the vault for the next. On a terminal it asks for the passphrase (no echo). With no terminal (a
-  pipe, a script, an agent's shell) it never reads the passphrase from anywhere: not from standard input, an argument or an
-  environment variable. It opens the vault the way an agent does, with a link for the person (DingTalk, Zulip, or on standard error
-  with `security.link_via_agent`). `securl vault status`, `securl vault init` and `securl vault passwd` are unchanged.
-- `securl` with no arguments, or with only flags (`securl -config file`), is still the MCP server on standard input and
-  output, exactly as an MCP client's configuration starts it; `securl serve` is the same server by name. An unknown word is
-  an error, not a server that waits for input.
-- **A daemon.** `securl daemon` runs one long-lived server in the foreground; a session supervisor such as the packaged
-  user-level systemd unit manages it in the background. CLI commands then talk to it instead of each starting their own, so the vault is unlocked once and the session of one command is there for the next without a passphrase
-  each time. `securl daemon status` says whether one is running and whether its vault is open. Commands use a running daemon by
-  themselves (and say so on standard error when there is none and they run alone); `--no-daemon` makes a command run alone.
-  The daemon starts locked and is opened the way an agent opens a server: the first command that needs the vault sends you the
-  link, and you type the passphrase on its page. `securl unlock` does only that: it asks the running daemon to open its vault,
-  waits for you, and exits 0 when it is open (4 if nobody answered in time, 3 if there is no daemon). **On a terminal, when no tunnel works,** no link can be sent, so `securl unlock` (and any command that finds the daemon locked) asks for
-  the passphrase right there, without echo. It goes to the daemon over the socket in an exchange of its own that no tool offers, under the
-  same limit on wrong ones as the page. `securl unlock --terminal` asks there at once, for a link that does not work. Without a terminal it is never read. Without a robot, set `security.link_via_agent` and the
-  link is printed on the terminal.
-  **What this changes:** while the daemon is unlocked, every process of your user can use its sessions through the tools
-  (never a credential). The socket is `0600` in a directory only you can write, the peer's user is checked on every connection,
-  and the vault locks again after `vault.idle_lock` (set it: the default is to stay open). It is not available on Windows.
-  See `DESIGN.md`, "Threat model".
-- Two tools have no command: `vault_unlock` (a command opens the vault for itself) and `vault_status` (`securl vault status`
+- **A daemon is what the commands talk to.** `securl daemon` runs one long-lived server in the foreground; the macOS login agent or the
+  packaged user-level systemd unit manages it in the background. The vault is unlocked once, and the session one command opened is there
+  for the next. `securl daemon status` says whether one is running and whether its vault is open. Without one a command runs nothing,
+  exits `3` and says how to start it.
+- **Unlocking.** The daemon starts locked and sends nothing until a person has unlocked it: `securl unlock`, or any command that needs the
+  vault, asks for the passphrase in the terminal, without echo. It is never read from standard input, an argument or an environment
+  variable, so a pipe, a script or an agent's shell cannot do it. It goes to the daemon over the socket in an exchange of its own that no
+  tool offers, and wrong ones are slowed down. When the vault has locked itself again after `vault.idle_lock`, a command or an agent
+  without a terminal can also ask you by link, and you type the passphrase on its page. `securl unlock` exits 0 when the vault is open,
+  1 when it was not opened, 3 when there is no daemon, 4 when nobody answered in time.
+  **What an open daemon means:** every process of your user can use its sessions through the tools (never a credential). The socket is
+  `0600` in a directory only you can write, the peer's user is checked on every connection, and the vault locks and is wiped after
+  `vault.idle_lock` (set it: the default is to stay open). See `DESIGN.md`, "Threat model".
+- **`--no-daemon`** runs one command by itself, even beside a daemon: it asks for the passphrase in the terminal and locks the vault when
+  it ends.
+- **Windows** has no daemon, because securl cannot check there who is on the other end of the socket. Commands and the MCP server run by
+  themselves there, and the vault is opened by link.
+- `securl` with no arguments, or with only flags (`securl -config file`), is what an MCP client's configuration starts; `securl serve` is
+  the same by name. An unknown word is an error, not a server that waits for input.
+- Two tools have no command: `vault_unlock` (`securl unlock`) and `vault_status` (`securl vault status`
   already exists).
 
 ### Read-only Archery walkthrough (CLI)
@@ -859,7 +871,8 @@ them), and (when Node + Playwright + Chromium exist) browser end-to-end tests th
 docker build -t login --build-arg VERSION=$(git describe --tags --always) .
 docker run -it --rm -v securl-data:/home/securl/.config/securl securl vault init
 docker run -it --rm -v securl-data:/home/securl/.config/securl securl config init
-docker run -i --rm -v securl-data:/home/securl/.config/securl securl          # the MCP server (stdio)
+docker run -i --rm --name securl -v securl-data:/home/securl/.config/securl securl   # the MCP server (stdio) and the daemon
+docker exec -it securl securl unlock                                                 # from another terminal: open its vault
 ```
 
 The image contains `ssh` (tunnels), runs as a non-root user and keeps config, keys and the audit log in the volume.

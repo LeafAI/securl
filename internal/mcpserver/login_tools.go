@@ -202,7 +202,7 @@ func (s *Server) await(ctx context.Context, req *mcp.CallToolRequest, f *flow.Fl
 	timer := time.NewTimer(max)
 	defer timer.Stop()
 	var n progress
-	s.progress(ctx, req, &n, describe(f))
+	s.progress(ctx, req, &n, s.describe(f))
 	var fresh <-chan time.Time // with the link going to the agent, a link it has not been handed yet ends the wait
 	if f.ViaAgent() {
 		lt := time.NewTicker(50 * time.Millisecond)
@@ -225,7 +225,7 @@ func (s *Server) await(ctx context.Context, req *mcp.CallToolRequest, f *flow.Fl
 		case <-timer.C:
 			return pendingOut(f), nil
 		case <-tick.C:
-			s.progress(ctx, req, &n, describe(f))
+			s.progress(ctx, req, &n, s.describe(f))
 		case <-ctx.Done():
 			return nil, stopped(ctx, toolSessionWait+" with login_id "+f.ID)
 		}
@@ -239,14 +239,14 @@ func stopped(ctx context.Context, resume string) *ToolError {
 	return e
 }
 
-func describe(f *flow.Flow) string {
+func (s *Server) describe(f *flow.Flow) string {
 	sn := f.Snapshot()
 	switch sn.Phase {
 	case "waiting_human":
 		if f.ViaAgent() {
 			return fmt.Sprintf("waiting for the human to complete the %q step on %s (the link was handed to the agent)", sn.Mode, f.Base.Host)
 		}
-		return fmt.Sprintf("waiting for the human to complete the %q step on %s (protected link sent)", sn.Mode, f.Base.Host)
+		return fmt.Sprintf("waiting for the human to complete the %q step on %s (%s)", sn.Mode, f.Base.Host, s.asked())
 	case "working":
 		return "logging in to " + f.Base.Host
 	case "done":

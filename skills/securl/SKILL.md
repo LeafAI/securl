@@ -68,8 +68,8 @@ sudo installer -pkg securl_macos.pkg -target /       # the user types their pass
   double-click is stopped by macOS: `sudo installer -pkg` is not, and is the same installation. Do not run `sudo` yourself with a
   password you were given: the user runs it.
 - It installs one file and **starts the daemon** for the user who installed it, locked: `securl daemon status` says so. It is one login
-  agent for the machine (`/Library/LaunchAgents`), run by launchd as each user at login (`sudo securl daemon uninstall` removes it). Do not unlock it yourself: `securl unlock` sends the user a link, and the
-  passphrase is theirs to type. See "Daemon" in section 4.
+  agent for the machine (`/Library/LaunchAgents`), run by launchd as each user at login (`sudo securl daemon uninstall` removes it). You cannot unlock it: the user types the
+  passphrase into `securl unlock` in their own terminal. See "Daemon" in section 4.
 - **Check that it worked**: `securl daemon status` must say `running` and `login agent: installed and loaded`. If it says `not
   running`, or the agent is `installed, not loaded for you yet`, the installer could not start the daemon (nobody was at the
   console, or launchd refused). The package is still installed; the reason is in the installer's own log:
@@ -173,16 +173,12 @@ For a Linux package, an absolute path avoids an older Go/archive copy earlier on
 }
 ```
 
-**MCP is not the CLI daemon, unless you ask for both.** `securl` / `securl serve` starts its own stdio MCP server and does not
-attach to the CLI daemon. Keep that process/connection alive for the whole vault-unlock, site-login and tool-call workflow.
-Unlocking one does not unlock the other. **`securl -daemon`** (or `securl serve -daemon`) is the one process that serves both:
-the MCP client's stdio and the daemon's socket, from one server, so there is one vault and one unlock, and the commands of the
-command line (`securl redis query ...`) use the same open vault as the agent. It is off by default. It stops when stdio ends or on
-SIGTERM, removes the socket and locks the vault; it refuses to start if a daemon is already listening on the socket (stop that one,
-or do not use `-daemon`). Do not run it beside `securl daemon` or the login agent on the same socket. The commands find its socket
-by themselves (`daemon.socket`, else `$XDG_RUNTIME_DIR/securl/d.sock`, else `/tmp/securl-<uid>/d.sock`, the default on a Mac) provided
-they read the same `-config` and see the same `XDG_RUNTIME_DIR`; if a command says there is no daemon, run `securl daemon status` with the
-same `-config` and compare the path it prints with the one `securl -daemon` logged.
+**Prefer the command line** when you can run commands: it talks to the daemon and needs no registration (section 5). `securl` /
+`securl serve` passes MCP on to the same **CLI daemon**, so there is one vault and one unlock for everything. It does not start a daemon;
+without one it ends and says so. **`securl -daemon`** (or `securl serve -daemon`) serves the MCP client and is the daemon in one process,
+for a container. It is off by default, and refuses to start if a daemon is already listening on the socket. If a command says there is no
+daemon, run `securl daemon status` with the same `-config`: it prints the path it looked at (`daemon.socket`, else
+`$XDG_RUNTIME_DIR/securl/d.sock`, else `/tmp/securl-<uid>/d.sock`, the default on a Mac).
 
 For contexts, check `contexts server list` first, then add only if absent:
 
@@ -192,11 +188,9 @@ contexts status
 contexts exec securl site_list '{}'
 ```
 
-`contexts exec` creates a fresh connection and starts a fresh securl process for this stdio entry each time. It closes
-that server when done, including pending login tunnels. Do not call `vault_unlock` through one `exec` and expect the
-next `exec` to retain its unlocked vault or pending login. For stateful operations use a persistent contexts
-gateway/client connection, or use the CLI against its daemon. Inspect JSON `isError`, not just the contexts exit code;
-a tool failure can exit 0. Never bypass a gateway's authorization or tool-deny policy by switching to direct `exec`.
+`contexts exec` creates a fresh connection each time; the daemon keeps the vault, the sessions and pending logins, so that is fine. A
+persistent gateway/client connection works as well. Inspect JSON `isError`, not just the contexts exit code; a tool failure can exit 0.
+Never bypass a gateway's authorization or tool-deny policy by switching to direct `exec`.
 
 Docker is another alternative: see the README ("Docker"). It keeps config and the vault in a volume.
 
@@ -220,7 +214,7 @@ securl version                                    # the new nightly-<date>-<comm
 
 - **Mac package:** run the package commands of section 1a again (`securl_macos.pkg`, the same checks, `sudo installer -pkg
   securl_macos.pkg -target /`). It replaces `/usr/local/bin/securl` and **restarts the running daemon** with the new binary, which
-  starts **locked**: `securl unlock` sends the user a link. Sessions are in the vault, so logins survive. Then
+  starts **locked**: the user runs `securl unlock` in a terminal. Sessions are in the vault, so logins survive. Then
   `securl daemon status` must say `running` with the new version; if it does not, see "Check that it worked" above.
 - **Linux package (1c):** rebuild from the intended source with a higher `VERSION` (or higher `RPM_RELEASE` for the
   same RPM version), then use `sudo apt install ./dist/<package>.deb` / `sudo dnf install ./dist/<package>.rpm`.
@@ -230,9 +224,8 @@ securl version                                    # the new nightly-<date>-<comm
   know it moved, look at the build: in `go version -m $(command -v securl)` the `mod` line ends with the commit it was
   built from (`v0.0.0-<time>-<commit>`).
 
-Then restart the MCP server process (the client or gateway starts it again; it is a separate process from the daemon, and
-keeps running the old binary until it is restarted). **A restart locks the vault**: the user types
-the passphrase once more (section 4). Sessions are kept in the vault, so logins survive the restart.
+Then the daemon has to be restarted, unless the package did it; MCP connections end with it and the client starts them again.
+**A restart locks the vault**: the user types the passphrase into `securl unlock` once more. Sessions are kept in the vault, so logins survive the restart.
 
 A new build can change the login page (it is published separately, from `master`). If logins start failing right after an
 update, check that the page is current: `securl doctor` prints the page address.
@@ -340,7 +333,9 @@ The server starts **locked**. Follow this order and do not skip a step.
    is locked only `vault_status`, `vault_unlock`, `site_list` and `db_targets` answer (`db_targets` lists the targets without
    `has_session`: whether an account exists is the vault's to say); everything else answers `vault_locked`.
    - `not_initialized`: tell the user to run `securl vault init`. Nothing else works until then.
-2. `vault_unlock` when it is `locked`. The user gets a protected link and types the passphrase on that page. (With no
+   - `locked` with `unlock_in_terminal`: the vault has not been open since the daemon started. Tell the user to run `securl unlock` in a
+     terminal, and wait for them. No tool can do it, no link is sent, and you never ask for the passphrase.
+2. `vault_unlock` when it is `locked` without that. The user gets a protected link and types the passphrase on that page. (With no
    link bot and `security.link_via_agent`, the `pending` answer carries the link instead: see "Link in the answer".) The call waits
    up to `max_block_seconds` and may return `pending`: call `vault_unlock` again (with `unlock_id` set to the returned
    `login_id`, or with no argument: it joins the same unlock and sends no second link). Repeat until `unlocked`.
@@ -605,7 +600,7 @@ carries a credential. With no arguments (or only `-config`), `securl` is still t
 - A flag takes its value as the next word or after `=` (`--limit 5`, `--limit=5`). A boolean is `--flag` or `--flag=false`:
   `--wait false` is not a value, it is `--wait` followed by a stray word, which is a usage error.
 - `-config <file>` and `--no-daemon` may stand anywhere in the command. The first uses another configuration file; the second
-  runs the command alone even when a daemon is running (an unlocked daemon is the whole point of one: do not use it to get round it).
+  runs the command alone, and needs the user's terminal for the passphrase: do not use it to get round a missing or locked daemon.
 
 **What comes back**
 
@@ -615,7 +610,7 @@ carries a credential. With no arguments (or only `-config`), `securl` is still t
   - `0`: the tool answered.
   - `1`: the tool answered with an error. Its JSON, with `code` and `hint`, is on standard output, and the table in section 6 applies.
   - `2`: a usage error: the command line was wrong and nothing ran.
-  - `3`: setup: the configuration or the vault could not be set up, or there is no daemon for `securl unlock`.
+  - `3`: setup: the configuration or the vault could not be set up, or no daemon is running.
   - `4`: pending: a person has not answered yet. The answer says how to continue (`securl session wait --login-id ...`,
     `securl archery wait --workflow-id ...`).
 - Waiting commands wait by themselves. Do not loop on exit `4`: it is a person, not a fault.
@@ -623,7 +618,7 @@ carries a credential. With no arguments (or only `-config`), `securl` is still t
 **Commands that are not tools**
 
 - `securl vault init`, `securl vault status` (never asks for the passphrase), `securl vault passwd` and `securl vault migrate`
-  (the vault); `securl unlock` (open a running daemon's vault by link); `securl daemon`, `securl daemon status`, `securl daemon install` and `securl daemon uninstall`; `securl doctor [-send] [-tunnel]
+  (the vault); `securl unlock` (open the daemon's vault: the user types the passphrase); `securl daemon`, `securl daemon status`, `securl daemon install` and `securl daemon uninstall`; `securl doctor [-send] [-tunnel]
   [-site <url>]`; `securl config` (section 3), which also has `securl config get <key>`, `securl config unset <key>`,
   `securl config path`, `securl config site list` and `securl config site remove <host|name>`; `securl page [dir]` (write the login page to a directory, to host it yourself),
   `securl serve` (the MCP server, by name) and `securl version`. **Do not run `securl vault init`, `securl vault passwd` or `sudo
@@ -632,17 +627,22 @@ carries a credential. With no arguments (or only `-config`), `securl` is still t
 ### Daemon
 
 `securl daemon` is a long-running server that the commands share: the vault is unlocked once, and a session one command makes
-is there for the next. `securl daemon status` says whether one runs. Commands use it on their own; `--no-daemon` runs one alone.
+is there for the next. `securl daemon status` says whether one runs. Every command and every MCP client uses it.
 
-- A locked daemon is opened by link (Zulip, DingTalk, or `security.link_via_agent`): the user types the passphrase on the page.
-  `securl unlock` asks for that and waits; run it when a command answered `vault_locked` and the user is at their desk.
-  **Never pass a passphrase to a command to open a daemon.** When no tunnel works the user can type it into `securl unlock` in
-  their own terminal; you cannot: it is never read from a pipe.
+- After a start only the user can open it, by typing the passphrase into `securl unlock` in their own terminal. You cannot: it is never read
+  from a pipe. **Never ask for the passphrase and never pass one to a command.** When it has locked itself since, `securl unlock` without a
+  terminal sends the user a link and waits; run it when a command answered `vault_locked` and the user is at their desk.
 - Do not start a daemon on your own, and do not run `securl daemon install`: on a Mac it writes `/Library/LaunchAgents` and needs
   root, which is the user's to give. A daemon keeps the user's vault open for every process of their account, you included. If the
   user wants one and the package was not used, tell them to run `securl daemon`, or `sudo securl daemon install` to have launchd run
   one for every user at login, and to set `vault.idle_lock` first. On Linux with a DEB/RPM installation, use the user-level
   systemd unit from section 1c instead; do not use the macOS installer commands.
+
+### Devices
+
+`securl device add|list|remove` registers the Securl Approver app on the user's phone or computer. Each takes the vault passphrase in the user's
+own terminal: you cannot run them. While a device is registered there are no links: a `pending` answer means that the request is in the
+user's app, so tell them to look there, and never look for a link or send one.
 
 ### Archery SQL
 
@@ -832,7 +832,8 @@ send), so never say you have read one, and do not look for another way to.
 
 | Answer | What it means | What to do |
 |---|---|---|
-| `vault_locked` | the vault is not open | call `vault_unlock` |
+| `vault_locked` | the vault is not open | follow its `hint`: `vault_unlock`, or `securl unlock` in the user's terminal |
+| `unlock_in_terminal` | the vault has not been open since the daemon started | tell the user to run `securl unlock` in a terminal; do not retry |
 | `vault_not_initialized` | no vault yet | the user runs `securl vault init` |
 | `no_session` | no valid session for that site | call `session_open` |
 | `session_expired` or a `401` | the session ended | `session_open` with `force_refresh: true` |

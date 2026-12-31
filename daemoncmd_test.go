@@ -13,6 +13,8 @@ import (
 	"time"
 )
 
+const daemonTestPass = "a passphrase long enough to use"
+
 // startDaemonProcess runs `securl daemon` as a real process on a short socket, with a locked vault, and returns it.
 func startDaemonProcess(t *testing.T) (cfg, sock string, cmd *exec.Cmd, stderr *safeBuf) {
 	t.Helper()
@@ -28,7 +30,7 @@ func startDaemonProcess(t *testing.T) (cfg, sock string, cmd *exec.Cmd, stderr *
 		"dingtalk:\n  webhook: https://127.0.0.1:1/robot/send?access_token=x\ntunnel:\n  order: [none]\n  providers:\n    - {name: none, command: \"false\", url: \"http://127.0.0.1:1\"}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := makeVault(filepath.Join(dir, "vault"), "a passphrase long enough to use"); err != nil {
+	if err := makeVault(filepath.Join(dir, "vault"), daemonTestPass); err != nil {
 		t.Fatal(err)
 	}
 	cmd = exec.Command(binary(t), "daemon", "-config", cfg)
@@ -186,8 +188,7 @@ func TestSecurlUnlockWithNoDaemonSaysHowToStartOneAndExits3(t *testing.T) {
 
 func TestSecurlUnlockReachesTheRunningDaemonAndNeverReadsAPassphrase(t *testing.T) {
 	cfg, _, _, _ := startDaemonProcess(t)
-	// no terminal here; and the daemon's robot cannot be reached, so the ask ends with the tool's own error. What matters:
-	// it was the daemon that was asked, and nothing was read from standard input.
+	// no terminal here, and this daemon was just started: it sends nothing, and nothing is read from standard input.
 	cmd := exec.Command(binary(t), "unlock", "-config", cfg)
 	dir := filepath.Dir(cfg)
 	cmd.Env = append(os.Environ(), "HOME="+dir, "XDG_CONFIG_HOME="+filepath.Join(dir, "cfg"))
@@ -198,8 +199,8 @@ func TestSecurlUnlockReachesTheRunningDaemonAndNeverReadsAPassphrase(t *testing.
 	if err == nil {
 		t.Fatalf("a passphrase on stdin opened the daemon's vault:\n%s", out.String())
 	}
-	if !strings.Contains(errb.String(), "asking the person") {
-		t.Errorf("the command did not ask the daemon to unlock:\n%s", errb.String())
+	if !strings.Contains(out.String(), "unlock_in_terminal") || strings.Contains(errb.String(), "asking the person") {
+		t.Errorf("a daemon that was just started must refuse and ask nobody:\n%s%s", out.String(), errb.String())
 	}
 	if strings.Contains(errb.String(), "no daemon") {
 		t.Errorf("it did not find the daemon that is running:\n%s", errb.String())
@@ -317,7 +318,7 @@ func TestAStopRightAfterTheSocketAppearsIsAnOrderlyStopEveryTime(t *testing.T) {
 		sock := filepath.Join(dir, "d.sock")
 		cfg := filepath.Join(dir, "config.yaml")
 		os.WriteFile(cfg, []byte("vault:\n  dir: "+filepath.Join(dir, "vault")+"\ndaemon:\n  socket: "+sock+"\n"), 0o600)
-		makeVault(filepath.Join(dir, "vault"), "a passphrase long enough to use")
+		makeVault(filepath.Join(dir, "vault"), daemonTestPass)
 		cmd := exec.Command(binary(t), "daemon", "-config", cfg)
 		cmd.Env = append(os.Environ(), "HOME="+dir, "XDG_CONFIG_HOME="+filepath.Join(dir, "cfg"))
 		if err := cmd.Start(); err != nil {

@@ -38,7 +38,7 @@ func (s *Server) enrollmentAllowed(base *url.URL, d site.Driver) bool {
 		return false
 	}
 	return len(flow.AuthorizationSite(base, s.cfg.Security.AuthorizationTTL()-time.Second, idp)) <= web.MaxSiteLen &&
-		(!s.linkViaAgent() || s.cfg.Security.LinkTOTP.Enabled || s.cfg.Security.SealTOTP.Enabled)
+		(!s.linkViaAgent() || s.hasDevice() || s.cfg.Security.LinkTOTP.Enabled || s.cfg.Security.SealTOTP.Enabled)
 }
 
 func (d rememberedDriver) RememberScope() (string, *url.URL) {

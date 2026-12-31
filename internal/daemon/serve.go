@@ -16,7 +16,7 @@ import (
 
 // Options tune Serve. Zero values take safe defaults.
 type Options struct {
-	// MaxConns is how many commands are served at once (default 32). A connection over the limit is closed at once.
+	// MaxConns is how many clients are served at once (default 256: an agent keeps its connection for as long as it runs). A connection over the limit is closed at once.
 	MaxConns int
 	// IdleHandshake is how long a connection may stay silent before it has started an MCP session (default 10 s): a client that
 	// connects and says nothing must not hold a slot for ever.
@@ -32,7 +32,7 @@ type Options struct {
 
 func (o *Options) defaults() {
 	if o.MaxConns <= 0 {
-		o.MaxConns = 32
+		o.MaxConns = 256
 	}
 	if o.IdleHandshake <= 0 {
 		o.IdleHandshake = 10 * time.Second

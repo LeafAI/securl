@@ -28,9 +28,7 @@ var notCommands = map[string]string{
 	"vault_status": "`securl vault status` already exists and prints whether the vault is there, locked or open; a published command is " +
 		"not changed to print JSON, and what the tool adds (a pending unlock, the count of wrong passphrases) belongs to a server that " +
 		"keeps running, not to a process that ends with the command",
-	"vault_unlock": "a command-line process opens the vault for itself and locks it again when it ends, so an unlock command " +
-		"would open nothing that outlives it; every command that needs the vault asks for the passphrase (or sends the remote " +
-		"unlock) by itself, and `securl vault` keeps its own commands",
+	"vault_unlock": "`securl unlock` does it: on a terminal it asks for the passphrase there, which no tool may take",
 }
 
 // commandNames rewrites the tool names in a description into the commands that run them: a person at a terminal reads

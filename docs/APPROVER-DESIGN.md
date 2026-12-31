@@ -1,6 +1,6 @@
 # Securl Approver: design
 
-Status: agreed design. Nothing here is built yet.
+Status: built for Android, iOS and macOS. Windows, Linux and the web are not.
 
 The approver is an app that answers securl's requests in place of the web page. securl and the app exchange signed, encrypted messages
 through a messaging channel, Zulip first. Both only make outgoing HTTPS connections, so there is no tunnel, SSH server or open port.
@@ -85,6 +85,7 @@ The bot keys move from files beside the configuration into the vault.
 1. `securl device add` asks for the passphrase and shows a QR code, good for 5 minutes: securl's public signing key, the channel, the
    bot key and a one-time secret.
 2. The app makes its keys and replies through the channel with its public keys, encrypted and authenticated with the one-time secret.
+   Only then does securl choose a random number and send it, so that nobody can look for keys that give the right digits.
 3. Both screens show the same six digits. The person confirms in the terminal.
 
 The code contains the bot key. If somebody else may have seen it, replace that key.
@@ -109,8 +110,9 @@ missed and cannot be answered.
 | securl's signature | Ed25519 |
 | Device's signature | ECDSA P-256, in the device's secure hardware where there is one |
 
-That hardware generally cannot hold the app's ML-KEM key. The app stores it encrypted under a hardware key that needs the fingerprint
-(to be confirmed for each platform).
+That hardware cannot hold the app's ML-KEM key. The app stores it encrypted under a hardware key that needs a fingerprint, a face or the screen
+lock: in the Secure Enclave on iOS and macOS, in the Android key store on Android. A simulator or an emulator has no such hardware, and the app
+says so.
 
 Signatures are not post-quantum yet. A recorded message can be attacked years later, while a forged signature only helps while a request
 is open.

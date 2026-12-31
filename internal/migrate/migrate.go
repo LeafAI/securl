@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/LeafAI/securl/internal/config"
+	"github.com/LeafAI/securl/internal/notify"
 	"github.com/LeafAI/securl/internal/totp"
 	"github.com/LeafAI/securl/internal/vault"
 )
@@ -20,6 +22,7 @@ import (
 // Store is the part of the vault that migration needs.
 type Store interface {
 	Get(key string) ([]byte, error)
+	Put(key string, value []byte) error
 	PutNew(key string, value []byte) error
 }
 
@@ -29,6 +32,8 @@ type Paths struct {
 	SealSecret  string // totp/seal.secret
 	SessionsDir string // holds sessions.enc and sessions.key
 	KeysDir     string // holds the transport key files
+	LinkBot     string // the API key of the Zulip bot that sends links
+	AnswersBot  string // the API key of the Zulip bot that brings answers back
 }
 
 // Report says what was done. It never contains a secret.
@@ -36,17 +41,18 @@ type Report struct {
 	TOTP      int      // secrets moved into the vault
 	Sessions  int      // sessions moved into the vault
 	Keys      int      // transport key files removed
+	Bots      int      // bot API keys moved into the vault
 	Conflicts []string // a file whose secret differs from the one in the vault: kept
 	Skipped   []string // something that could not be read or stored: kept
 	Exposed   []string // a legacy secret file other users could read: rotate that secret
 }
 
 // Total is the number of things changed.
-func (r Report) Total() int { return r.TOTP + r.Sessions + r.Keys }
+func (r Report) Total() int { return r.TOTP + r.Sessions + r.Keys + r.Bots }
 
 func (r Report) String() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "moved into the vault: %d TOTP secret(s), %d session(s); removed %d old transport key file(s)\n", r.TOTP, r.Sessions, r.Keys)
+	fmt.Fprintf(&b, "moved into the vault: %d TOTP secret(s), %d session(s), %d bot key(s); removed %d old transport key file(s)\n", r.TOTP, r.Sessions, r.Bots, r.Keys)
 	for _, s := range r.Conflicts {
 		fmt.Fprintf(&b, "  CONFLICT: %s\n", s)
 	}
@@ -73,7 +79,31 @@ func Run(v Store, p Paths) (Report, error) {
 	}
 	moveSessions(v, p.SessionsDir, &rep)
 	removeKeys(p.KeysDir, &rep)
+	moveBotKey(v, "link", p.LinkBot, config.ZulipLinkKeyName, &rep)
+	moveBotKey(v, "answers", p.AnswersBot, config.ZulipAnswersKeyName, &rep)
 	return rep, nil
+}
+
+// moveBotKey takes a key file into the vault, in place of an older key: the file is removed each time, so one that is there is newer.
+func moveBotKey(v Store, name, path, entry string, rep *Report) {
+	if path == "" || !exists(path) {
+		return
+	}
+	key, err := notify.ReadBotKey("the key file of the Zulip "+name+" bot", path)
+	if err != nil {
+		rep.Skipped = append(rep.Skipped, err.Error())
+		return
+	}
+	if err := v.Put(entry, []byte(key)); err != nil {
+		rep.Skipped = append(rep.Skipped, fmt.Sprintf("the key of the Zulip %s bot could not be stored in the vault: %v", name, err))
+		return
+	}
+	if back, err := v.Get(entry); err != nil || string(back) != key {
+		rep.Skipped = append(rep.Skipped, fmt.Sprintf("the key of the Zulip %s bot could not be read back from the vault, so the file was left in place", name))
+		return
+	}
+	shred(path)
+	rep.Bots++
 }
 
 func moveTOTP(v Store, name, path string, rep *Report) {

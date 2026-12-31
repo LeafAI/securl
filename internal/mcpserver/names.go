@@ -50,8 +50,12 @@ const (
 const (
 	archerySessionHint = "Call " + toolSessionOpen + " with force_refresh=true, then retry."
 	unlockHintLocked   = "Call " + toolVaultUnlock + ": the user gets a protected link and types the vault passphrase on that page. The agent never sees it."
+	unlockHintTyped    = "Ask the user to run `securl unlock` in a terminal and to type the vault passphrase there, then try again. No link can be sent before that."
 	unlockHintNone     = "Ask the user to run `securl vault init` once and choose a passphrase of at least 16 characters."
 )
+
+// codeTypedUnlock is the error of an unlock that only a person at a terminal can do.
+const codeTypedUnlock = "unlock_in_terminal"
 
 // Hints for the request tool.
 const (

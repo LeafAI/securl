@@ -180,11 +180,8 @@ func finish(env Env, out map[string]any, isErr bool) int {
 
 // openVault opens the vault when the tool needs it.
 //
-// In a process of its own, on a terminal, it asks for the passphrase there. With a daemon, or with no terminal, it never
-// reads or sends a passphrase: the vault is opened the way an agent opens it, with a link for the person (DingTalk, or on
-// standard error with security.link_via_agent). A daemon's socket is open to every process of the user, an agent's shell
-// among them, and no tool takes a passphrase, so that nothing an agent can reach could be made to carry one; a passphrase
-// typed here and sent over the socket would be exactly that. The link is the way in, from a terminal or not.
+// In a process of its own it asks for the passphrase on the terminal. The vault of a daemon that has not been open since it started is
+// opened from a terminal too, in the exchange beside MCP that no tool offers. One that has locked itself again since is opened by link.
 func openVault(ctx context.Context, env Env, b *backend) int {
 	if b.local == nil {
 		return unlockThroughServer(ctx, env, b.cs)
@@ -195,6 +192,10 @@ func openVault(ctx context.Context, env Env, b *backend) int {
 		return exitSetup
 	case vault.Unlocked:
 		return 0
+	}
+	if env.Secret == nil && env.Server.TypedFirst {
+		fmt.Fprintln(env.Err, "securl: --no-daemon asks for the vault passphrase on a terminal, and there is none here")
+		return exitSetup
 	}
 	if env.Secret == nil {
 		return remoteUnlock(ctx, env, b.cs)
@@ -252,13 +253,13 @@ func remoteUnlock(ctx context.Context, env Env, cs *mcp.ClientSession) int {
 }
 
 // vaultIsShut asks the server for the state of its vault. When it cannot tell, it answers true: saying that somebody is being
-// asked is the safe mistake, a silent wait is not.
-func vaultIsShut(ctx context.Context, cs *mcp.ClientSession) bool {
+// asked is the safe mistake, a silent wait is not. inTerminal: the daemon has not been unlocked since it started, and sends no link.
+func vaultIsShut(ctx context.Context, cs *mcp.ClientSession) (shut, inTerminal bool) {
 	out, isErr, err := callTool(ctx, cs, "vault_status", map[string]any{})
 	if err != nil || isErr {
-		return true
+		return true, false
 	}
-	return out["state"] != "unlocked"
+	return out["state"] != "unlocked", out["unlock_in_terminal"] == true
 }
 
 // unlockAndReport is `securl unlock`: the same unlock, and its answer printed.
@@ -278,7 +279,15 @@ func unlockOnce(ctx context.Context, env Env, cs *mcp.ClientSession) (int, map[s
 	// show nothing at all (vault_unlock blocks until they answer). It is said only when the vault is shut: an open one asks
 	// nobody, and a line that says it does sends the person looking for a message that was never sent. vault_status neither
 	// blocks nor asks anybody.
-	if vaultIsShut(ctx, cs) {
+	shut, inTerminal := vaultIsShut(ctx, cs)
+	switch {
+	case inTerminal && env.Secret != nil:
+		fmt.Fprintln(env.Err, "securl: the vault has not been opened since the daemon started: type its passphrase here")
+		if code := typePassphrase(env, func(pass string) (bool, error) { return unlockTyped(ctx, env, pass) }); code != 0 {
+			return code, nil
+		}
+		return 0, map[string]any{"status": "unlocked"}
+	case shut && !inTerminal:
 		fmt.Fprintln(env.Err, "securl: asking the person to open the vault: they are sent a link and type the passphrase on its page...")
 	}
 	out, isErr, err := callTool(ctx, cs, "vault_unlock", map[string]any{"reason": "securl command line"})
@@ -309,6 +318,9 @@ func unlockOnce(ctx context.Context, env Env, cs *mcp.ClientSession) (int, map[s
 		return 0, map[string]any{"status": "unlocked"}
 	case isErr:
 		fmt.Fprintf(env.Err, "securl: the vault was not opened: %v\n", out["message"])
+		if inTerminal {
+			fmt.Fprintln(env.Err, "securl: a person runs `securl unlock` in a terminal")
+		}
 		return exitToolError, out
 	case out["status"] != "unlocked":
 		fmt.Fprintln(env.Err, "securl: the vault was not opened in time")
