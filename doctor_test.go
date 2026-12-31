@@ -586,3 +586,19 @@ func TestDoctorChecksZulipLinksWithoutSending(t *testing.T) {
 		}
 	}
 }
+
+func TestDoctorSaysThatTheBotKeyHasToBeInTheVaultAndDoesNotPretendToSend(t *testing.T) {
+	t.Setenv("SECURL_ZULIP_LINK_API_KEY", "")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	os.WriteFile(path, []byte("vault: {dir: "+filepath.Join(dir, "vault")+"}\nzulip_links: {site: https://chat.example.invalid, email: links@example.invalid, user_id: 123, api_key_file: gone.key}\n"), 0o600)
+	if err := makeVault(filepath.Join(dir, "vault"), "a passphrase long enough to use"); err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := capture(t, func() int { return runDoctor([]string{"-config", path}) }); !strings.Contains(out, "[ok  ] zulip links") || !strings.Contains(out, "in the vault") {
+		t.Errorf("%s", out)
+	}
+	if out, code := capture(t, func() int { return runDoctor([]string{"-config", path, "-send"}) }); code == 0 || !strings.Contains(out, "[FAIL] zulip links") {
+		t.Errorf("a test that could not be made is reported as one: %s", out)
+	}
+}

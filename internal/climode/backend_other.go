@@ -7,6 +7,9 @@ import (
 	"errors"
 )
 
+// DaemonSupported is whether this system can have a daemon.
+const DaemonSupported = false
+
 // SocketPath: there is no daemon on this system.
 func SocketPath(Env) string { return "" }
 

@@ -65,7 +65,7 @@ func (s *Server) policy() Policy {
 		DDLAllowed: s.cfg.Archery.DDLAllowed(), ArcheryRequestsAllowed: s.cfg.Security.AllowArcheryRequests, AuditEnabled: s.cfg.Audit.On(),
 		HumanTTLSeconds:    int(s.cfg.Web.TTL.Seconds()),
 		LinkUnlockRequired: s.cfg.Security.LinkTOTP.Enabled, SealingCodeRequired: s.cfg.Security.SealTOTP.Enabled,
-		VaultState: s.vault.State().String(), LinkViaAgent: s.linkViaAgent(),
+		VaultState: s.vault.State().String(), LinkViaAgent: s.linkViaAgent() && !s.hasDevice(),
 	}
 }
 
@@ -103,7 +103,7 @@ func (s *Server) registerResources(m *mcp.Server) {
 const instructions = `securl lets you work with internal websites that need a person's credentials. A person types the credential once, on a page opened from a protected link; you never see a password.
 
 How to use it:
-0. securl starts locked. Until the user has unlocked its vault, every tool except ` + toolVaultStatus + `, ` + toolVaultUnlock + `, ` + toolSiteList + ` and ` + toolDBTargets + ` (which then lists the targets without saying which have an account) answers vault_locked. Call ` + toolVaultUnlock + `: the person gets a protected link and types the vault passphrase on that page. You never see it and cannot pass it. If it is pending, call ` + toolVaultUnlock + ` again with the unlock_id. Do not call it in a loop: after wrong passphrases it answers rate_limited with a retry time, and ` + toolVaultStatus + ` shows the same.
+0. securl starts locked. Until the user has unlocked its vault, every tool except ` + toolVaultStatus + `, ` + toolVaultUnlock + `, ` + toolSiteList + ` and ` + toolDBTargets + ` (which then lists the targets without saying which have an account) answers vault_locked. After securl started the user opens it with ` + "`securl unlock`" + ` in a terminal: when an answer says unlock_in_terminal, tell them that and wait. When it has locked itself since, call ` + toolVaultUnlock + `: the person gets a protected link and types the vault passphrase on that page. You never see it and cannot pass it. If it is pending, call ` + toolVaultUnlock + ` again with the unlock_id. Do not call it in a loop: after wrong passphrases it answers rate_limited with a retry time, and ` + toolVaultStatus + ` shows the same.
 1. Call ` + toolSessionOpen + ` with the site's URL and a short, honest reason (the person sees it). A session that already exists is reused without bothering anyone (cached: true).
 2. If the result is status "pending", a person has been asked. Call ` + toolSessionWait + ` with the login_id; do not call ` + toolSessionOpen + ` again. Waiting never re-sends the message.
 3. Errors have a code. user_rejected: the person said no, stop and tell the user. rate_limited: people are being asked too often, wait for retry, do not loop. host_not_allowed: the host is outside policy, do not try other spellings. session_expired: call ` + toolSessionOpen + ` with force_refresh.

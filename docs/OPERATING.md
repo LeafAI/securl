@@ -27,7 +27,7 @@ change keeps the previous file as `config.yaml.bak`.
 ### Zulip direct messages
 
 1. Create a **Generic bot** in Zulip under personal settings → Bots. Use a separate bot from any
-   `zulip:` channel tools. The link bot needs to work before anyone has unlocked the vault.
+   `zulip:` channel tools.
 2. Copy its API email and find the numeric ID of the person who will open the links in that Zulip organization.
    Check the ID carefully. The recipient gets every protected link from this securl instance.
 3. Add this top-level block to `config.yaml` with your own values.
@@ -45,12 +45,14 @@ zulip_links:
    Alternatively, omit `api_key_file` and supply `SECURL_ZULIP_LINK_API_KEY` to both the daemon and doctor.
    Keep the key out of YAML, chat, command arguments and source control.
 5. Run `securl doctor` to check the local setup. Run `securl doctor -send` to send a harmless test
-   and verify you receive it privately from the expected bot. Restart the MCP server or daemon to
-   load changes, including after rotating the key.
+   and verify you receive it privately from the expected bot.
+6. Run `securl vault migrate` in a terminal: it moves the key into the vault, reads it back and removes the file. Then restart the daemon
+   and run `securl unlock`. To replace the key later, save the new one in the same file and do this step again: a file that is there goes
+   before the vault. Until you do this step securl uses the file. (On Windows the key stays in the file.)
 
 The link bot sends one DM per step, including vault unlock, approval, TOTP and session closure.
-It takes priority over `dingtalk.webhook` and `security.link_via_agent`. A missing or malformed key
-blocks startup. A rejected send returns `notify_failed` without forwarding the link elsewhere.
+It takes priority over `dingtalk.webhook` and `security.link_via_agent`. With a missing or malformed key
+the daemon runs and logs why, and each request that needs a link fails. A rejected send returns `notify_failed` without forwarding the link elsewhere.
 Remove the entire `zulip_links:` block and restart to restore the previous route. Keep your DingTalk
 webhook for Archery, database and Redis team notifications if you use those features.
 
@@ -67,8 +69,9 @@ The page can leave the encrypted answer in a private channel, where the link bot
    send and not read.
 3. Subscribe both bots to the channel: this one and the link bot.
 4. Save the webhook bot's API key alone in `zulip-answers.key` beside `config.yaml` (`chmod 600`). `api_key_file` names another file.
+   `securl vault migrate` moves this key into the vault too, so test first (the next step).
 5. `securl config set zulip_links.answers.channel securl-answers`, then `securl doctor -send`, which posts a test message and reads it
-   back. Restart the daemon.
+   back. Then `securl vault migrate`, and restart the daemon.
 
 - When the channel cannot be read, a tunnel is used, as without this.
 - The result comes as a message: the page cannot ask how it ended. An answer that was wrong brings a new link.
@@ -77,6 +80,26 @@ The page can leave the encrypted answer in a private channel, where the link bot
   if the organization lets the bot do that, and logs when it does not.
 - Whoever has a link can post to the channel until you make a new key for the webhook bot. securl takes only what opens for the round
   that is waiting.
+
+### Devices
+
+The Securl Approver app answers requests in place of the page. It uses the Zulip link bot, so set that up first (above).
+
+1. Make a **private** channel with nobody else in it, or use the one of `zulip_links.answers`, and subscribe the link bot to it.
+2. Build the app (see `flutter/README.md`) and open it. The device needs a screen lock.
+3. In a terminal, `securl device add --channel <channel>`. It asks for the vault passphrase and shows a code. Scan it in the app, compare the six
+   digits on both screens, and answer `y`. The code holds the key of the bot: let nobody photograph it.
+   An app on a computer has no camera to point at the screen: add `--text` and paste the text.
+4. The daemon takes the change up at once when its vault is open. When it is idle, run `securl unlock` in a terminal first.
+
+- **While a device is registered no link is sent**, whatever the configuration says, and a request that cannot be delivered fails.
+- Adding and removing takes the passphrase in a terminal. A program cannot do it for you.
+- **A lost device:** `securl device remove <id>`, then make a new key for its bot in Zulip. With the usual single bot, save the new key in
+  `zulip_links.api_key_file`, run `securl vault migrate`, restart the daemon, and pair your other devices again.
+- Register two devices, so that losing one does not leave you with a terminal only.
+- For critical environments give the app a bot and a channel of its own: `securl device add --channel <requests> --answers-channel <answers>
+  --app-email <bot> --app-key-file <file>`. Both bots are subscribed to both channels. A lost device then costs only the app's key.
+- A request is valid for `web.ttl`; afterwards the app shows it as missed. securl removes its messages where Zulip lets the bot do that.
 
 ### DingTalk robot
 
@@ -160,24 +183,23 @@ The login API runs on 127.0.0.1 and is exposed through `ssh -R`. Order and extra
 The tools can be run without an agent: `securl session open --url https://gitlab.corp.example`, `securl db query --target
 gm-dev-pg --sql "select 1"`. See README, "From the command line", for the flags and exit codes.
 
-- The first command in a terminal asks for the vault passphrase (no echo) and locks the vault again when it ends. Nothing
-  keeps it open between commands, so each command asks; a session that one command opened is kept in the vault for the next.
+- The commands use the running daemon (below), which keeps the vault open between them. The first one after the daemon started asks for the
+  vault passphrase in the terminal (no echo).
 - In a script, with no terminal, a command never reads the passphrase from standard input, an argument or the environment:
-  that would put it in a shell history or a process listing, which the vault is built to avoid. It sends the person the usual
-  link instead. For unattended use, keep a long-running `securl` MCP server that someone has unlocked, and let the agents use that.
+  that would put it in a shell history or a process listing, which the vault is built to avoid. Unlock the daemon in a terminal first.
 - A link for the person goes to standard error (with `security.link_via_agent`), the answer to standard output: pipe the
   answer into `jq` and the link still reaches the terminal.
 
 ### The daemon
 
-`securl daemon` keeps one server running, with its vault, so that the commands of section 4a share it. Run it in a terminal
+`securl daemon` keeps one server running, with its vault, and the commands of section 4a and every MCP client share it. Run it in a terminal
 you leave open, under `tmux`, or from your login items: it needs no terminal of its own.
 
 ```
 securl daemon                       # starts locked; logs to standard error
 securl daemon status                # running or not, and whether its vault is open
-securl unlock                       # open its vault now: you are sent a link; with no tunnel, type it here
-securl session open --url ...       # or: the first command that needs the vault asks you, by link, to unlock it
+securl unlock                       # open its vault now: type the passphrase here
+securl session open --url ...       # or: the first command that needs the vault asks for it, here in the terminal
 securl --no-daemon site list        # run one command alone, even with a daemon running
 ```
 
@@ -185,27 +207,27 @@ securl --no-daemon site list        # run one command alone, even with a daemon 
   (`daemon.socket` sets it; a path over about 100 bytes is refused). The file is `0600` and its directory must be yours and
   not writable by others; the daemon checks the user on the other end of every connection.
 - **Set `vault.idle_lock`** (`securl config set vault.idle_lock 30m`). An unlocked daemon lets every process of your user use
-  your sessions, until it locks. With the default (never) it stays open until you stop it.
-- A locked daemon is opened by link, like an agent's server, so a DingTalk or Zulip bot (or `security.link_via_agent`) is needed.
-  **On a terminal, when no tunnel works,** no link can be sent, so `securl unlock` (and any command that finds the daemon locked) asks for
-  the passphrase right there, without echo. It goes to the daemon over the socket in an exchange of its own that no tool offers, under the
-  same limit on wrong ones as the page. `securl unlock --terminal` asks there at once, for a link that does not work. Without a terminal it is never read.
-  `securl unlock` asks for exactly that and waits (exit 0 open, 3 no daemon, 4 nobody answered). There is no `securl lock`
-  either: stopping the daemon (or `vault.idle_lock`) locks it, and a command that could lock it would let anything that reaches
+  your sessions, until it locks. With the default (never) it stays open until you stop it. When the time is over a timer wipes the
+  credentials and the vault's key from the daemon, also when nobody asks for anything.
+- **The first unlock after each start needs a terminal.** Until then the daemon sends nothing, so a link that asks for the passphrase then
+  is not from securl. An agent that asks gets `unlock_in_terminal`. Over SSH, `ssh -t <host> securl unlock` is a terminal.
+- After the vault has locked itself, `securl unlock` in a terminal opens it again, and a command or an agent without one can send you a
+  link (DingTalk, Zulip or `security.link_via_agent`). The daemon keeps the bots' keys and the unlock code's secret for that, so with
+  `security.link_totp` this link is protected by the code as well.
+- The passphrase goes over the socket in an exchange of its own that no tool offers, under the same limit on wrong ones as the page.
+  `securl unlock --terminal` refuses to go on without a terminal. There is no `securl lock`:
+  stopping the daemon (or `vault.idle_lock`) locks it, and a command that could lock it would let anything that reaches
   the socket take away the vault someone has just opened.
 - One daemon per socket: a second `securl daemon` refuses to start. A socket left by a daemon that crashed is replaced.
 - Stop it with Ctrl-C or `SIGTERM`: it locks the vault and removes the socket. A command that is talking to it when it stops
   ends with an error and is not run again by itself, since it may already have done what it was asked.
-- Not available on Windows, nor on systems that cannot report who is on the other end of a socket: commands run alone there.
-- **One process for both, if you want it:** `securl -daemon` (or `securl serve -daemon`) serves the MCP client's stdio **and** this
-  socket from one server. There is then one vault and one unlock: opening it for the agent opens it for the commands of the command
-  line too, and the other way round. Put it in the MCP client's configuration in place of `securl`:
-  `contexts server add securl -- /usr/local/bin/securl -daemon`. It is off by default, and without it nothing is different. It
-  ends when its stdio ends (the client stopped it) or on `SIGTERM`, and then removes the socket and locks the vault, as the daemon
-  does. Its socket is the same one (`daemon.socket`), with the same checks (`0600`, the user on the other end), and it refuses to
-  start while another daemon is listening there: so do not run it together with the login agent's daemon on the same socket (give
-  one of them another `daemon.socket`, or stop the login agent with `sudo securl daemon uninstall`). The configuration is read once,
-  as always, so a changed setting needs a restart.
+- Not available on Windows, nor on systems that cannot report who is on the other end of a socket: commands and the MCP server run
+  alone there, and the vault is opened by link.
+- **An MCP client uses the daemon too.** `securl` (or `securl serve`), as the client starts it, passes standard input and output on to the
+  daemon. Without a daemon it ends with an error; when the daemon stops it ends as well, and the client starts it again.
+- **One process for both:** `securl -daemon` (or `securl serve -daemon`) serves the MCP client's stdio **and** is the daemon, which is what
+  the Docker image runs. It is off by default. It ends when its stdio ends (the client stopped it) or on `SIGTERM`, and then removes the
+  socket and locks the vault. It refuses to start while another daemon is listening on the socket, so do not use it beside the login agent.
 - **Where the socket is, and how a command finds it.** The daemon, `securl -daemon` and every command of the command line work the
   path out with the same rule: `daemon.socket` if the configuration sets it, else `$XDG_RUNTIME_DIR/securl/d.sock` if that is set (a
   Linux session with systemd), else `/tmp/securl-<uid>/d.sock` (the default on a Mac, which has no `XDG_RUNTIME_DIR`: for uid 501,
@@ -506,16 +528,16 @@ securl config totp off link       # switch off, keep the secret (so your authent
 
 ## 6. First-run checklist
 
-0. `securl vault init` – once. `securl doctor` then shows the vault as `locked` (normal: a running server is opened with
-   `vault_unlock`) and fails if it does not exist.
+0. `securl vault init` – once. `securl doctor` then shows the vault as `locked` (normal: the daemon's is opened with
+   `securl unlock`) and fails if it does not exist.
 1. `securl doctor` – config, vault, ssh, providers.
 2. `securl doctor -send` – verify delivery to the intended recipient.
 3. `securl doctor -tunnel` – at least one provider passes.
 4. `securl doctor -site https://gitlab.corp.example` (and each other site).
-5. Ask the agent to open the vault (`vault_unlock`) and then a session (`session_open`). You should receive a bot
-   message for each: open the link, compare the key code, type the vault passphrase, then the site credential, and (for TOTP) get a second message.
-6. Logins survive a restart of the MCP server: sessions are kept in the vault, which the next process opens with
-   `vault_unlock` (you type the passphrase once per start).
+5. `securl daemon status`, then `securl unlock` and type the vault passphrase.
+6. Ask the agent to open a session (`session_open`). You should receive a bot message: open the link, compare the key code, type the site
+   credential, and (for TOTP) get a second message.
+7. Logins survive a restart of the daemon: sessions are kept in the vault (you type the passphrase once per start).
 
 ## 7. Troubleshooting
 

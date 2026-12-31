@@ -146,6 +146,49 @@ type Vault struct {
 	counter  uint64 // number of the data file this process last wrote or read
 	idle     time.Duration
 	lastUsed time.Time
+	onIdle   func(master []byte, get func(key string) []byte)
+	holds    int    // how many are waiting for a person: that counts as use
+	idleAt   uint64 // the write that was current when the idle time ended
+}
+
+// OnIdle sets what is told when the idle time ends, just before everything is wiped. It must not keep master or use the vault.
+func (v *Vault) OnIdle(fn func(master []byte, get func(key string) []byte)) {
+	v.mu.Lock()
+	v.onIdle = fn
+	v.mu.Unlock()
+}
+
+// Hold keeps the idle time from ending until release is called: somebody waits for a person, who must not find the vault locked by the
+// time they have answered. It does not open a vault.
+func (v *Vault) Hold() (release func()) {
+	v.mu.Lock()
+	v.expireLocked()
+	v.holds++
+	v.mu.Unlock()
+	return sync.OnceFunc(func() {
+		v.mu.Lock()
+		v.holds--
+		v.lastUsed = v.now()
+		v.mu.Unlock()
+	})
+}
+
+// ChangedSinceIdle says whether another process has written the vault since its idle time ended here, so that what was kept from it may be
+// out of date. When it cannot tell, it says yes.
+func (v *Vault) ChangedSinceIdle() bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	cur, err := currentCounter(v.dataPath())
+	return err != nil || cur != v.idleAt
+}
+
+// UnlockMaster opens the vault with its master key, as OnIdle gave it.
+func (v *Vault) UnlockMaster(master []byte) error {
+	h, err := v.readHeader()
+	if err != nil {
+		return err
+	}
+	return v.openWith(h, append([]byte(nil), master...))
 }
 
 // New returns the vault stored in dir (nothing is read or created yet).
@@ -189,9 +232,36 @@ func (v *Vault) SetIdleTimeout(d time.Duration) {
 }
 
 func (v *Vault) expireLocked() {
-	if v.master != nil && v.idle > 0 && v.now().Sub(v.lastUsed) > v.idle {
+	if v.master != nil && v.idle > 0 && v.holds == 0 && v.now().Sub(v.lastUsed) > v.idle {
+		if v.onIdle != nil {
+			v.refreshForward()
+			v.onIdle(v.master, func(key string) []byte { return v.entries[key] })
+		}
+		v.idleAt = v.counter
 		v.lockLocked()
 	}
+}
+
+// IdleLeft locks the vault when it has been idle too long, and says whether it is open and how long until it may lock (0: never). The
+// caller asks again after that time, so that the secrets go away without anybody using the vault.
+func (v *Vault) IdleLeft() (left time.Duration, open bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.expireLocked()
+	if v.master == nil || v.idle <= 0 {
+		return 0, v.master != nil
+	}
+	if v.holds > 0 {
+		return v.idle, true
+	}
+	return max(v.idle-v.now().Sub(v.lastUsed), 0) + time.Millisecond, true
+}
+
+// Wiped reports whether the key and the entries are gone from memory. Unlike State it changes nothing.
+func (v *Vault) Wiped() bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.master == nil && v.entries == nil
 }
 
 func (v *Vault) lockLocked() {
@@ -344,6 +414,10 @@ func (v *Vault) Unlock(pass string) error {
 	if err != nil {
 		return err
 	}
+	return v.openWith(h, master)
+}
+
+func (v *Vault) openWith(h *header, master []byte) error {
 	entries, counter, err := loadData(v.dataPath(), master, h)
 	if err != nil {
 		wipe(master)

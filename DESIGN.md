@@ -225,10 +225,17 @@ API (bound to 127.0.0.1, reachable only via the tunnel; two routes per round):
   `done`/`failed`/TTL (default 10 min) and tears the tunnel down. Key `uses` is counted once per
   login request, not per round.
 
+### 4.3a Devices (`device`, `devicechannel`, `devicehub`, `approverapp`)
+
+`docs/APPROVER-DESIGN.md` is the design. `device` has the messages and the pairing, and knows no transport; `devicechannel` carries them
+through Zulip; `devicehub` is the registry in the vault and the asking; `approverapp` is the app without its screen. `flow` asks
+`Config.Devices` at the start of every round: while it returns somebody to ask, no key, tunnel or link is made for the round, and an error ends it.
+
 ### 4.4 Link delivery (`notify`)
 
 `zulip_links:` selects direct messages to one fixed user ID on an HTTPS Zulip server. A dedicated bot
-reads its key from a private file or environment variable at startup so it can deliver the vault unlock link.
+has its key in the vault (or, until `securl vault migrate` has moved it, in a private file or an environment variable). The daemon takes it
+at the first unlock and keeps it in memory when the vault locks itself, so that it can deliver the link that asks for the next unlock.
 The existing vault-backed channel tools have no access to this client. The messaging service receives
 the full link and is trusted to protect it. A delivery error never changes the recipient or transport.
 Operational alerts continue through DingTalk.
@@ -440,26 +447,23 @@ MCP registration: `claude mcp add login -- login`.
   contain no credential. Replay protection via nonce+ts+round; token compared constant-time.
 - No tool result carries a cookie, token or authorization header: `request` injects them and scrubs the answer.
 - SSH host keys: `accept-new` trust-on-first-use.
-- **The daemon changes who can use an open vault.** Without it, the vault is open only inside one process, and that process is
-  the MCP server an agent talks to. With `securl daemon` the vault stays open in a long-running process, and **every process of
+- **One daemon holds the open vault**, for the command line and for every MCP client, and **every process of
   the same user can call its tools** over the socket: an agent's shell, a script, a build step, malware running as that user.
   They get what any MCP client gets (sessions used on the owner's behalf, within the request policies, limits and audit), and
   none of them gets a credential. What they do **not** get is a way in while the daemon is locked: no tool takes the
-  passphrase. It crosses the socket only when no tunnel works and a person typed it at a terminal, in an exchange beside MCP;
-  guesses made that way are slowed down like those of the page. What bounds the exposure:
+  passphrase. It crosses the socket only when a person typed it at a terminal, in an exchange beside MCP;
+  guesses made that way are slowed down like those of the page. The first unlock after a start is always that one, and nothing is sent before
+  it, so a link that asks for the passphrase then is false. What bounds the exposure:
   - the socket is a Unix socket made `0600` in a directory only the user can write (and refused otherwise), with the kernel's
     own report of the peer's user checked on every connection (`SO_PEERCRED` on Linux, `LOCAL_PEERCRED` on macOS); a TCP port
     is not used because any user of the machine, and any web page, could reach it;
-  - the vault locks again after `vault.idle_lock`, and a stopped daemon takes the open vault with it;
+  - the vault locks again after `vault.idle_lock`, by a timer that also wipes it (best effort: Go may have copied what is wiped), and a stopped daemon takes the open vault with it;
   - the daemon is not started on systems that cannot report the peer's user (Windows, other Unixes): there, every command runs
     in a process of its own.
   It does **not** defend against another process of the same user, by design: such a process can already read the user's files,
-  attach a debugger to the daemon, and read its memory. If that is in your threat model, do not run a daemon.
-  - **`securl -daemon` is the same exposure in the MCP server's own process.** It serves stdio and the socket from one server, so
-    the vault the agent opened is open for every process of the user for as long as that process lives, and the other way round. It
-    is off by default, and the exposure is the daemon's, not a new one: the same socket, the same checks, the same tools. What it
-    adds is that an unlock for one is an unlock for both, which is the point of the flag, and so it is not for someone who wants the
-    agent's server and the command line kept apart. The process stops when stdio ends or on SIGTERM and locks the vault as it goes.
+  replace the `securl` command, attach a debugger to the daemon, and read its memory.
+  - **`securl -daemon` is the same exposure in the MCP server's own process**, for a container. The process stops when stdio ends or on
+    SIGTERM and locks the vault as it goes.
 
 - **Redis and RocketMQ are data stores other programs write into.** An agent names a configured target and sends a command (Redis) or
   names a topic (RocketMQ); it never gives an address, a credential, a consumer group or an offset, and an argument outside the schema is

@@ -31,7 +31,7 @@ func runTool(args []string) int {
 		fmt.Fprintf(os.Stderr, "securl: config: %v\n", err)
 		return 3
 	}
-	env := climode.Env{Config: cfg, Vault: vault.New(cfg.Vault.Dir), In: os.Stdin, Out: os.Stdout, Err: os.Stderr, Server: mcpserver.Options{}, NoDaemon: noDaemon}
+	env := climode.Env{Config: cfg, Vault: vault.New(cfg.Vault.Dir), In: os.Stdin, Out: os.Stdout, Err: os.Stderr, Server: mcpserver.Options{TypedFirst: climode.DaemonSupported}, NoDaemon: noDaemon}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	env.Secret = typedPassphrase(ctx)
@@ -89,7 +89,7 @@ func runUnlock(args []string) int {
 	})
 	for _, a := range args {
 		if a == "-h" || a == "--help" || a == "-help" {
-			fmt.Println("usage: securl unlock [--terminal] [-config file]\n\nAsk the person to open the vault of the running daemon, and wait for them. The daemon sends a link (to DingTalk or Zulip, or to this\nterminal with security.link_via_agent); the passphrase is typed on its page. When no tunnel works, so that no link can be sent, it is asked\nfor here, on a terminal only: never from a pipe. --terminal asks here at once, without a link. Exit 0 when the vault is open,\n3 when there is no daemon, 4 when nobody answered in time.")
+			fmt.Println("usage: securl unlock [--terminal] [-config file]\n\nOpen the vault of the running daemon. On a terminal it asks for the passphrase here, never from a pipe. Without a terminal the daemon\nsends the person a link (to DingTalk or Zulip, or to this output with security.link_via_agent) and this waits; but the first time after\nthe daemon started it sends nothing, and only a terminal will do. --terminal refuses to go on without one. Exit 0 when the vault is\nopen, 1 when it was not opened, 3 when there is no daemon, 4 when nobody answered in time.")
 			return 0
 		}
 	}

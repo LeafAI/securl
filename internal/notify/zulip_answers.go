@@ -25,18 +25,18 @@ type ZulipAnswers struct {
 }
 
 // NewZulipAnswers uses the link bot of z to read the channel z.Answers names.
-func NewZulipAnswers(z config.ZulipLinks, hc *http.Client, log func(string, ...any)) (*ZulipAnswers, error) {
+func NewZulipAnswers(z config.ZulipLinks, hc *http.Client, secrets Secrets, log func(string, ...any)) (*ZulipAnswers, error) {
 	if err := z.Validate(); err != nil {
 		return nil, err
 	}
 	if z.Answers == nil {
 		return nil, errors.New("zulip_links.answers: not configured")
 	}
-	key, err := linkBotKey(z.APIKeyFile)
+	key, err := linkBotKey(z.APIKeyFile, secrets)
 	if err != nil {
 		return nil, err
 	}
-	hookKey, err := keyFrom("zulip_links.answers.api_key_file", z.Answers.APIKeyFile)
+	hookKey, err := botKey("zulip_links.answers.api_key_file", z.Answers.APIKeyFile, config.ZulipAnswersKeyName, secrets)
 	if err != nil {
 		return nil, err
 	}

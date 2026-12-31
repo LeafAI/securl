@@ -26,3 +26,5 @@ ENV HOME=/home/securl
 VOLUME ["/home/securl/.config/securl"]
 HEALTHCHECK NONE
 ENTRYPOINT ["securl"]
+# With no command: the MCP server on stdio and the daemon in one process. `docker exec -it <container> securl unlock` opens its vault.
+CMD ["-daemon"]

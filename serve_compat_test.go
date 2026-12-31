@@ -62,12 +62,25 @@ func (e *buildError) Error() string { return e.err.Error() + "\n" + e.out }
 
 const initialize = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"0"}}}` + "\n"
 
-// serves reports whether the program, started with these arguments, answers an MCP initialize on stdin/stdout.
+// serves reports whether the program, started with these arguments beside a daemon, answers an MCP initialize on stdin/stdout.
 func serves(t *testing.T, args ...string) bool {
 	t.Helper()
 	home := t.TempDir()
+	run := shortRuntimeDir(t)
+	env := append(os.Environ(), "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, "cfg"), "XDG_RUNTIME_DIR="+run)
+	d := exec.Command(binary(t), "daemon")
+	d.Env = env
+	if err := d.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { d.Process.Kill(); d.Wait() }()
+	for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(run, "securl", "d.sock")); err == nil {
+			break
+		}
+	}
 	cmd := exec.Command(binary(t), args...)
-	cmd.Env = append(os.Environ(), "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, "cfg"), "XDG_RUNTIME_DIR="+shortRuntimeDir(t))
+	cmd.Env = env
 	in, _ := cmd.StdinPipe()
 	out, _ := cmd.StdoutPipe()
 	if err := cmd.Start(); err != nil {

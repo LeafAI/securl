@@ -5,8 +5,10 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net"
+	"os"
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -24,6 +26,19 @@ type socketServer struct {
 	cfg  *config.Config
 	done chan struct{}
 	once sync.Once
+}
+
+// relayStdio is `securl` as an MCP client starts it: it passes stdio to the daemon, so that every agent and every command share its one
+// vault and its one unlock. It reports false where there is no daemon to have, and then this process is the server.
+func relayStdio(ctx context.Context, cfg *config.Config) (relayed bool, err error) {
+	if !daemon.Supported {
+		return false, nil
+	}
+	err = daemon.Relay(ctx, climode.SocketPath(climode.Env{Config: cfg}), os.Stdin, os.Stdout)
+	if daemon.IsNotRunning(err) {
+		err = fmt.Errorf("%w: start it with `securl daemon`, or use `securl -daemon` to serve this client and the socket from one process", err)
+	}
+	return true, err
 }
 
 // openSocket makes the socket when -daemon was given, and returns a value that serves nothing when it was not. It fails when a daemon

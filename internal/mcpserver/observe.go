@@ -40,6 +40,9 @@ func (s *Server) linkViaAgent() bool {
 
 // delivery says, for the audit log, how the link of a round reached the person. It names the route, never the link.
 func (s *Server) delivery() string {
+	if s.hasDevice() {
+		return "device"
+	}
 	if s.cfg.ZulipLinks != nil {
 		return "zulip"
 	}

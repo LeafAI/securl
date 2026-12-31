@@ -71,7 +71,7 @@ func (r *rig) run(t *testing.T, args ...string) int {
 }
 
 func (r *rig) envFor() Env {
-	return Env{Config: r.cfg, Vault: r.vault, In: strings.NewReader(""), Out: &r.out, Err: &r.errOut, Server: r.serverOptions(), NoDaemon: true}
+	return Env{Config: r.cfg, Vault: r.vault, In: strings.NewReader(""), Out: &r.out, Err: &syncWriter{w: &r.errOut}, Server: r.serverOptions(), NoDaemon: true}
 }
 
 // toolNames asks the server what tools it has, as a client does.

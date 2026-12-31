@@ -66,7 +66,7 @@ func runDaemon(args []string) int {
 		return 3
 	}
 	logf := func(format string, a ...any) { fmt.Fprintf(logOut, "securl daemon: "+format+"\n", a...) }
-	srv, app, err := mcpserver.New(cfg, mcpserver.Options{Log: logf, Vault: vault.New(cfg.Vault.Dir)})
+	srv, app, err := mcpserver.New(cfg, mcpserver.Options{Log: logf, Vault: vault.New(cfg.Vault.Dir), TypedFirst: true})
 	if err != nil {
 		l.Close()
 		fmt.Fprintf(logOut, "securl daemon: setup: %v\n", err)

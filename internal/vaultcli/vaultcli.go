@@ -12,6 +12,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/LeafAI/securl/internal/climode"
 	"github.com/LeafAI/securl/internal/config"
 	"github.com/LeafAI/securl/internal/migrate"
 	"github.com/LeafAI/securl/internal/vault"
@@ -36,14 +37,14 @@ const maxAttempts = 3
 const usage = `usage: securl vault <command>
 
   init      make the vault: choose a passphrase of at least 16 characters; anything an earlier version kept in files
-            (TOTP secrets, stored logins) is moved into it
+            (TOTP secrets, stored logins, Zulip bot keys) is moved into it
   status    say whether the vault exists and is open (never asks for the passphrase)
   passwd    change the passphrase
-  migrate   move anything an earlier version left in files into the vault (init does this once; run it again if more turns up)
+  migrate   move secrets that are in files into the vault and remove the files (init does this once). To replace a Zulip bot
+            key, save the new one in its file, run this and restart the daemon
 
-A running securl server starts locked. It is opened from your chat: the agent calls vault_unlock, you get a protected
-link, and you type the passphrase on that page. For a running "securl daemon", "securl unlock" does the same from the
-terminal. No command takes the passphrase: it is typed on the page.`
+The daemon starts locked. "securl unlock" opens it: it asks for the passphrase on the terminal. Before that the daemon sends
+nothing. When it has locked itself again (vault.idle_lock), an agent can also ask you for the passphrase by link.`
 
 // Run executes one command and returns the exit code.
 func Run(args []string, env Env) int {
@@ -62,7 +63,7 @@ func Run(args []string, env Env) int {
 	case "migrate":
 		err = cmdMigrate(&env)
 	case "unlock", "lock":
-		err = fmt.Errorf("there is no `securl vault %s`: the key of the vault exists only in the memory of the process that opened it, so this command could not open a running server.\nA running server is opened remotely: the agent calls vault_unlock, you receive a protected link and type the passphrase on its page.\nTo open the vault of a running `securl daemon` yourself, run `securl unlock`: it asks for the same link and waits", args[0])
+		err = fmt.Errorf("there is no `securl vault %s`: the key of the vault exists only in the memory of the process that opened it, so this command could not open a running daemon.\nTo open the vault of the daemon, run `securl unlock`: it asks for the passphrase on the terminal", args[0])
 	default:
 		err = fmt.Errorf("unknown command %q\n\n%s", args[0], usage)
 	}
@@ -167,12 +168,20 @@ func cmdMigrate(e *Env) error {
 }
 
 func (e *Env) migratePaths() migrate.Paths {
-	return migrate.Paths{
+	p := migrate.Paths{
 		LinkSecret:  e.Config.Security.LinkTOTP.SecretFile,
 		SealSecret:  e.Config.Security.SealTOTP.SecretFile,
 		SessionsDir: e.Config.Sessions.Dir,
 		KeysDir:     e.Config.Keys.Dir,
 	}
+	// Where there can be no daemon, the server sends the link that opens the vault, so it needs the keys before that.
+	if z := e.Config.ZulipLinks; z != nil && climode.DaemonSupported {
+		p.LinkBot = z.APIKeyFile
+		if z.Answers != nil {
+			p.AnswersBot = z.Answers.APIKeyFile
+		}
+	}
+	return p
 }
 
 func cmdStatus(e *Env) error {
@@ -180,7 +189,7 @@ func cmdStatus(e *Env) error {
 	case vault.NotInitialized:
 		fmt.Fprintln(e.Out, "vault: not initialized (run `securl vault init`)")
 	case vault.Locked:
-		fmt.Fprintln(e.Out, "vault: locked (a running server is opened with the vault_unlock tool)")
+		fmt.Fprintln(e.Out, "vault: locked (`securl unlock` opens the daemon's)")
 	case vault.Unlocked:
 		fmt.Fprintln(e.Out, "vault: unlocked")
 	}

@@ -53,7 +53,7 @@ func TestUnlockOnAnOpenDaemonSaysSoAndAsksNobody(t *testing.T) {
 	}
 }
 
-func TestUnlockOfALockedDaemonAsksThePersonByLinkAndNeverTakesAPassphraseHere(t *testing.T) {
+func TestUnlockWithoutATerminalAsksThePersonByLink(t *testing.T) {
 	browsertest.Require(t)
 	r := newRig(t, true)
 	rec := r.withRobot()
@@ -65,8 +65,6 @@ func TestUnlockOfALockedDaemonAsksThePersonByLinkAndNeverTakesAPassphraseHere(t 
 	r.cfg.Vault.UnlockTTL = time.Minute
 	sock, _ := r.startDaemon(t)
 	r.viaDaemon(sock)
-	// a terminal is present: the passphrase is still not asked for here, because it would travel over the socket
-	r.secret = func() (string, error) { t.Error("securl unlock read a passphrase on the terminal"); return "", nil }
 
 	done := make(chan int, 1)
 	go func() { done <- r.unlock(t) }()
@@ -291,17 +289,11 @@ func (noTunnels) Start(context.Context, int) (flow.Tunnel, error) {
 	return nil, errors.New("no provider worked")
 }
 
-// With no tunnel no link can reach anybody, and a person who sits at the terminal can type there.
-func TestUnlockAsksOnTheTerminalOnlyWhenNoTunnelWorks(t *testing.T) {
+func TestUnlockAsksOnTheTerminalAndSendsNothing(t *testing.T) {
 	r := newRig(t, true)
 	rec := r.withRobot()
-	r.server.Tunnels = noTunnels{}
 	sock, _ := r.startDaemon(t)
 	r.viaDaemon(sock)
-
-	if code := r.unlock(t); code != exitToolError || r.vault.State() != vault.Locked {
-		t.Fatalf("with no terminal nothing can be typed: exit %d, %s", code, r.errOut.String())
-	}
 	r.secret = func() (string, error) {
 		if r.asked == 1 {
 			return "not the passphrase at all", nil
@@ -316,6 +308,57 @@ func TestUnlockAsksOnTheTerminalOnlyWhenNoTunnelWorks(t *testing.T) {
 	}
 	if !strings.Contains(r.out.String(), "unlocked") || strings.Contains(r.out.String()+r.errOut.String(), testPass) {
 		t.Errorf("output: %s%s", r.out.String(), r.errOut.String())
+	}
+}
+
+// A daemon that was just started sends nothing to anybody, whoever asks, until a person has typed the passphrase at a terminal. Only
+// after that can a link open a vault that has locked itself.
+func TestAfterItsStartTheDaemonSendsNothingUntilAPersonHasTypedAtATerminal(t *testing.T) {
+	r := newRig(t, true)
+	rec := r.withRobot()
+	r.server.TypedFirst = true
+	r.cfg.Vault.UnlockTTL = 2 * time.Second
+	r.cfg.Vault.IdleLock = 4 * time.Second // long enough for a slow runner to finish its command
+	sock, _ := r.startDaemon(t)
+	r.viaDaemon(sock)
+
+	if code := r.run(t, "session", "list"); code != exitToolError || !strings.Contains(r.errOut.String(), "securl unlock") {
+		t.Errorf("a command without a terminal: exit %d: %s", code, r.errOut.String())
+	}
+	if code := r.unlock(t); code != exitToolError || !strings.Contains(r.out.String(), "unlock_in_terminal") {
+		t.Errorf("unlock without a terminal: exit %d: %s", code, r.out.String())
+	}
+	if strings.Contains(r.errOut.String(), "asking the person") {
+		t.Errorf("nobody was asked, and it says so: %s", r.errOut.String())
+	}
+	if rec.count() != 0 || r.vault.State() != vault.Locked {
+		t.Fatalf("%d messages were sent before the first unlock, the vault is %v", rec.count(), r.vault.State())
+	}
+
+	r.secret = func() (string, error) { return testPass, nil }
+	if code := r.run(t, "session", "list"); code != 0 || r.asked != 1 || rec.count() != 0 {
+		t.Fatalf("a command on a terminal asks there: exit %d, asked %d times, %d messages: %s", code, r.asked, rec.count(), r.errOut.String())
+	}
+
+	r.secret = nil
+	for end := time.Now().Add(30 * time.Second); !r.vault.Wiped(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the idle time does not end")
+		}
+	}
+	if r.unlock(t); rec.count() == 0 {
+		t.Errorf("once it has been open, a link can be sent: %s", r.errOut.String())
+	}
+}
+
+func TestUnlockWithNoVaultAsksForNoPassphrase(t *testing.T) {
+	r := newRig(t, true)
+	r.vault = vault.New(t.TempDir() + "/none")
+	sock, _ := r.startDaemon(t)
+	r.viaDaemon(sock)
+	r.secret = func() (string, error) { return testPass, nil }
+	if code := r.unlock(t); code != exitSetup || r.asked != 0 || !strings.Contains(r.errOut.String(), "securl vault init") {
+		t.Errorf("exit %d, asked %d times: %s", code, r.asked, r.errOut.String())
 	}
 }
 

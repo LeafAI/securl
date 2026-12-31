@@ -24,8 +24,7 @@ type localServer interface {
 	UnlockWith(passphrase string) error
 }
 
-// connect picks the backend: a running daemon when there is one, else a server in this process. The note about the second
-// is written once, to standard error, so that a person who expected a daemon notices that there was none.
+// connect picks the backend: the running daemon, or a server in this process with --no-daemon and on a system that cannot have a daemon.
 func connect(ctx context.Context, env Env, lockOnClose bool) (*backend, error) {
 	if !env.NoDaemon {
 		b, err := dialDaemon(ctx, env)
@@ -35,8 +34,8 @@ func connect(ctx context.Context, env Env, lockOnClose bool) (*backend, error) {
 		if !isNotRunning(err) {
 			return nil, fmt.Errorf("the daemon did not answer: %w", err)
 		}
-		if lockOnClose {
-			fmt.Fprintf(env.Err, "securl: no daemon is running, so this command runs by itself and locks the vault when it ends (start one with `securl daemon`)\n")
+		if DaemonSupported {
+			return nil, fmt.Errorf("%w: start it with `securl daemon`, or run this one command by itself with --no-daemon", err)
 		}
 	}
 	cs, closeFn, app, err := connectApp(ctx, env, lockOnClose)

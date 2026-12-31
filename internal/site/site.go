@@ -66,6 +66,8 @@ type Field struct {
 	Secret bool   `json:"secret,omitempty"`
 	// Image is an optional data:image/(png|jpeg|gif);base64,... URL shown above the input (a captcha).
 	Image string `json:"image,omitempty"`
+	// Word is what has to be typed to agree. In the approver app, agreeing with a fingerprint stands for typing it.
+	Word string `json:"-"`
 }
 
 // Credentials holds the decrypted values submitted in one round.

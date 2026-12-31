@@ -71,6 +71,7 @@ matching the output schema plus a short text summary. Failures are `isError: tru
 Codes: `invalid_argument`, `unsupported_site`, `human_timeout` (nobody completed a round before the TTL),
 `host_not_allowed` (the URL's host is outside `security.allowed_hosts`, or is one of this machine's own addresses and `security.allow_local_addresses` is off),
 `user_rejected` (the human pressed Reject on the page; `message` carries their optional reason, not retryable),
+`unlock_in_terminal` (the vault has not been open since the daemon started: only the user can open it, with `securl unlock` in a terminal; not retryable),
 `rate_limited` (too many requests to people, or the site was just rejected; `retryable`, carries a hint not to loop),
 `bad_credentials`, `login_rejected` (site refused, e.g. account locked / captcha), `tunnel_unavailable`,
 `notify_failed` (Zulip or DingTalk refused delivery, or no bot and `link_via_agent` off), `site_unreachable`, `ddl_disabled`, `sql_check_failed`, `archery_error`,
@@ -101,6 +102,7 @@ pending answer; no field is `required`, because one result type serves both. A t
 Input: `{}`. Output: no secrets, ever. Needs no unlock.
 ```jsonc
 { "state": "not_initialized" | "locked" | "unlocked",
+  "unlock_in_terminal": true,      // not open since the daemon started: the user runs `securl unlock`; no link can be sent
   "unlock_pending": true,          // a person has been asked and has not answered yet
   "failed_attempts": 3,            // wrong passphrases since the last success (omitted when 0)
   "retry_after_seconds": 120 }     // present while wrong passphrases are being slowed down
@@ -109,6 +111,8 @@ Input: `{}`. Output: no secrets, ever. Needs no unlock.
 ## 0b. `vault_unlock`
 
 Ask the user to open the vault. Every tool that touches a site or a credential answers `vault_locked` until it is open.
+**After the daemon started, the first unlock is the user's, in a terminal** (`securl unlock`): this tool then answers `unlock_in_terminal` and
+sends nothing. When the vault has locked itself since (`vault.idle_lock`), this tool asks by link:
 The person receives a protected link, compares the key code, and types the vault passphrase on that page; it is sealed in
 the browser with the round's one-shot password before it leaves. **No tool takes a passphrase**: an extra argument is
 refused (`invalid_argument`), so a prompt-injected agent cannot be made to pass one through.
@@ -124,7 +128,7 @@ Output
 // with security.link_via_agent and no delivery bot, a pending answer also has "link", "key_code" and "instruction" (see session_open)
 ```
 A call without `unlock_id` while a link is out joins that unlock instead of sending a second link. Errors:
-`vault_not_initialized` (run `securl vault init`), `rate_limited` (wrong passphrases are slowed: 3 free attempts, then
+`unlock_in_terminal` (above), `vault_not_initialized` (run `securl vault init`), `rate_limited` (wrong passphrases are slowed: 3 free attempts, then
 30 s doubling to 15 min; the same counter serves every route), `user_rejected`, `human_timeout`, `notify_failed`,
 `tunnel_unavailable`, `bad_credentials` (five wrong passphrases in one request), `vault_locked` (the passphrase was
 right but the server could not open: a TOTP factor is on and its secret is missing; the message says how to fix it).

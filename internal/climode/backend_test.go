@@ -123,29 +123,30 @@ func TestOnceThePersonHasUnlockedTheDaemonTheNextCommandsJustRun(t *testing.T) {
 	}
 }
 
-func TestWithNoDaemonACommandFallsBackToItsOwnProcessAndSaysSo(t *testing.T) {
+func TestWithNoDaemonACommandRunsNothingAndSaysHowToStartOne(t *testing.T) {
 	r := newRig(t, false)
 	r.cfg.Daemon.Socket = filepath.Join("/tmp", "no-such-dir-for-securl-test", "d.sock")
-	if code := r.run(t, "session", "list"); code != 0 {
+	if code := r.run(t, "session", "list"); code != exitSetup || r.out.Len() != 0 {
 		t.Fatalf("exit %d: %s%s", code, r.out.String(), r.errOut.String())
 	}
-	if !strings.Contains(r.errOut.String(), "no daemon") {
-		t.Errorf("the person is told that this command ran by itself, and how to start a daemon:\n%s", r.errOut.String())
-	}
-	if !strings.Contains(r.errOut.String(), "securl daemon") {
-		t.Errorf("%s", r.errOut.String())
-	}
-	if r.out.Len() == 0 || !strings.HasPrefix(strings.TrimSpace(r.out.String()), "{") {
-		t.Errorf("the answer is still the JSON on stdout: %q", r.out.String())
+	for _, want := range []string{"no daemon is running", "`securl daemon`", "--no-daemon"} {
+		if strings.Count(r.errOut.String(), want) != 1 {
+			t.Errorf("it says %q once:\n%s", want, r.errOut.String())
+		}
 	}
 }
 
-func TestTheFallbackNoteIsOnlyWrittenOnce(t *testing.T) {
-	r := newRig(t, false)
-	r.cfg.Daemon.Socket = filepath.Join("/tmp", "no-such-dir-for-securl-test", "d.sock")
-	r.run(t, "session", "list")
-	if n := strings.Count(r.errOut.String(), "no daemon"); n != 1 {
-		t.Errorf("the note appears %d times:\n%s", n, r.errOut.String())
+// --no-daemon asks on the terminal and nowhere else.
+func TestNoDaemonWithoutATerminalSendsNothing(t *testing.T) {
+	r := newRig(t, true)
+	rec := r.withRobot()
+	r.noDaemon, r.server.TypedFirst = true, true
+	if code := r.run(t, "session", "list"); code != exitSetup || rec.count() != 0 {
+		t.Errorf("exit %d, %d messages: %s", code, rec.count(), r.errOut.String())
+	}
+	r.secret = func() (string, error) { return testPass, nil }
+	if code := r.run(t, "session", "list"); code != 0 || rec.count() != 0 {
+		t.Errorf("exit %d, %d messages: %s", code, rec.count(), r.errOut.String())
 	}
 }
 

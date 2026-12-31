@@ -57,6 +57,9 @@ type Options struct {
 	Log      func(format string, args ...any)
 	// Vault is the encrypted store of every secret (nil: one is opened at cfg.Vault.Dir). It starts locked.
 	Vault *vault.Vault
+	// TypedFirst makes the first unlock of this process one that a person types at a terminal: until then no link is sent. Once the
+	// vault has been open and has locked itself again, a link can open it.
+	TypedFirst bool
 	// SessionFreshness is how long a session that was just validated is used without asking the site (or the database)
 	// again. Zero means the default, 30 seconds; a negative value means every use asks.
 	SessionFreshness time.Duration
@@ -96,8 +99,15 @@ type Server struct {
 	// zulipHTTP is where a test points the Zulip tools at a fake server; the product leaves it nil.
 	zulipHTTP *http.Client
 
+	typedFirst bool // see Options
+
+	idleDevices deviceState   // see devices.go
+	deviceEvery time.Duration // how often answers of devices are looked for
+
 	mu       sync.Mutex
 	core     *core               // nil while the vault is locked
+	opened   bool                // the vault has been open in this process
+	idle     *time.Timer         // looks whether the vault has been idle too long; nil when it never locks itself
 	unlocker *unlocker           // works while the vault is locked
 	sshAgent func() SSHAgentInfo // nil when this process serves no SSH agent
 }
@@ -134,7 +144,7 @@ func New(cfg *config.Config, opt Options) (*mcp.Server, *Server, error) {
 		Account:     cfg.Account,
 		HideAccount: cfg.HideAccount,
 	})
-	s := &Server{cfg: cfg, hc: opt.HTTP, log: opt.Log, db: realDB{}, fresh: freshnessOf(opt.SessionFreshness), origin: origin,
+	s := &Server{cfg: cfg, hc: opt.HTTP, log: opt.Log, db: realDB{}, fresh: freshnessOf(opt.SessionFreshness), origin: origin, typedFirst: opt.TypedFirst, deviceEvery: 2 * time.Second,
 		telegramAPI: opt.TelegramAPI, telegramHTTP: opt.TelegramHTTP, dingtalkAPI: opt.DingTalkAPI, dingtalkHTTP: opt.DingTalkHTTP, zulipHTTP: opt.ZulipHTTP}
 	if s.hc == nil {
 		s.hc = netguard.New(netguard.Policy{AllowLocal: cfg.Security.AllowLocalAddresses, AllowedHosts: cfg.Security.AllowedHosts})
@@ -146,17 +156,9 @@ func New(cfg *config.Config, opt Options) (*mcp.Server, *Server, error) {
 		s.log("request origin metadata incomplete: %v", originErr)
 	}
 	if cfg.ZulipLinks != nil {
-		sender, err := notify.NewZulipLinks(*cfg.ZulipLinks, opt.ZulipHTTP)
-		if err != nil {
+		// With TypedFirst nothing is sent before the vault is open, and the keys may be in it: see openCore.
+		if err := s.useLinkBot(nil); err != nil && !opt.TypedFirst {
 			return nil, nil, err
-		}
-		s.links = notify.WithOrigin(sender, s.origin)
-		if cfg.ZulipLinks.Answers != nil {
-			if a, err := notify.NewZulipAnswers(*cfg.ZulipLinks, opt.ZulipHTTP, s.log); err != nil {
-				s.log("%v; answers come back through a tunnel", err)
-			} else {
-				s.answers = a
-			}
 		}
 	}
 	if cfg.Audit.On() {
@@ -193,6 +195,7 @@ func New(cfg *config.Config, opt Options) (*mcp.Server, *Server, error) {
 		s.vault = vault.New(cfg.Vault.Dir)
 	}
 	s.vault.SetIdleTimeout(cfg.Vault.IdleLock)
+	s.vault.OnIdle(s.sealForDevices)
 
 	m := mcp.NewServer(&mcp.Implementation{Name: "securl", Title: "Secure URL requestor", Version: Version}, &mcp.ServerOptions{Instructions: instructions})
 	if err := s.register(m); err != nil {
@@ -265,6 +268,10 @@ func ApplySiteOptions(cfg *config.Config) error {
 // Close stops pending logins and their tunnels.
 func (s *Server) Close() {
 	s.mu.Lock()
+	if s.idle != nil {
+		s.idle.Stop()
+		s.idle = nil
+	}
 	c := s.core
 	s.mu.Unlock()
 	if c != nil {
@@ -281,7 +288,7 @@ func (s *Server) Drain(limit time.Duration) {
 	s.mu.Lock()
 	c := s.core
 	s.mu.Unlock()
-	s.unlocker.mgr.Drain(limit)
+	s.unlocker.mgr().Drain(limit)
 	if c != nil {
 		c.mgr.Drain(limit)
 		c.closer.mgr.Drain(limit)
@@ -301,7 +308,7 @@ func (s *Server) register(m *mcp.Server) error {
 			return addTool(m, s.observe, spec[VaultStatusOutput]{toolVaultStatus, "Vault state", "Say whether the vault that holds every secret is open, and whether wrong passphrases are being slowed down. Needs no unlock and shows nothing secret.", ro}, s.vaultStatus)
 		},
 		func() error {
-			return addTool(m, s.observe, spec[VaultUnlockOutput]{toolVaultUnlock, "Ask the user to unlock the vault", "Open the vault: every other tool refuses while it is locked. The person gets a protected link and types the vault passphrase on that page; you never see it. Returns pending if they have not yet, then call again with the unlock_id. Does nothing and asks nobody when the vault is already open.", open(false)}, s.vaultUnlock)
+			return addTool(m, s.observe, spec[VaultUnlockOutput]{toolVaultUnlock, "Ask the user to unlock the vault", "Open the vault again after it has locked itself: every other tool refuses while it is locked. The first time after securl started, only the user can open it, in a terminal, and this answers unlock_in_terminal. Otherwise the person gets a protected link and types the vault passphrase on that page; you never see it. Returns pending if they have not yet, then call again with the unlock_id. Does nothing and asks nobody when the vault is already open.", open(false)}, s.vaultUnlock)
 		},
 		func() error {
 			return addTool(m, s.observe, spec[LoginOutput]{toolSessionOpen, "Open a session on a website",

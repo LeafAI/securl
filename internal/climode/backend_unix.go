@@ -15,6 +15,9 @@ import (
 	"github.com/LeafAI/securl/internal/mcpserver"
 )
 
+// DaemonSupported is whether this system can have a daemon.
+const DaemonSupported = daemon.Supported
+
 // SocketPath is the daemon's socket for a configuration: daemon.socket, or the default.
 func SocketPath(env Env) string {
 	if s := env.Config.Daemon.Socket; s != "" {

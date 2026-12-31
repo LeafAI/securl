@@ -52,7 +52,7 @@ func TestDocsDistinguishMcpLifetimeFromCliDaemon(t *testing.T) {
 	packageDocs(t, func(t *testing.T, s string) {
 		requireDocTerms(t, s,
 			`"mcpServers"`, `"command": "/usr/bin/securl"`, "contexts server add securl -- /usr/bin/securl",
-			"contexts exec", "fresh", "persistent", "does not", "CLI daemon",
+			"contexts exec", "fresh", "persistent", "does not start a daemon", "CLI daemon", "unlock_in_terminal",
 			"securl archery instances --url https://archery.corp.example",
 			"--instance '<instance>'", "isError", "never", "password")
 	})

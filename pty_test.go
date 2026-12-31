@@ -60,7 +60,7 @@ expect "Vault passphrase"
 send "$env(PASS)\r"
 expect eof
 catch wait r
-exit [lindex $r 3]`, "session", "list")
+exit [lindex $r 3]`, "session", "list", "--no-daemon")
 	if err != nil {
 		t.Fatalf("session list on a terminal: %v\n%s", err, out)
 	}
@@ -88,7 +88,7 @@ func TestWithoutATerminalTheCommandDoesNotAskForAPassphraseAtAll(t *testing.T) {
 	if err := makeVault(filepath.Join(home, "vault"), pass); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(binary(t), "session", "list", "-config", cfg)
+	cmd := exec.Command(binary(t), "session", "list", "--no-daemon", "-config", cfg)
 	cmd.Env = append(os.Environ(), "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, "cfg"), "XDG_RUNTIME_DIR="+shortRuntimeDir(t))
 	cmd.Stdin = strings.NewReader(pass + "\n")
 	out, err := cmd.CombinedOutput()
@@ -135,7 +135,7 @@ expect {
 	}
 	cmd := exec.Command(expect, file)
 	cmd.Env = append(os.Environ(), "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, "cfg"), "XDG_RUNTIME_DIR="+shortRuntimeDir(t), "LOGFILE="+logFile,
-		"argv="+binary(t)+" session list -config "+cfg)
+		"argv="+binary(t)+" session list --no-daemon -config "+cfg)
 	out, _ := cmd.CombinedOutput()
 	if strings.Contains(string(out), "PROMPT-ON-TERMINAL") {
 		t.Errorf("it waited on the terminal for a passphrase with standard error redirected:\n%s", out)

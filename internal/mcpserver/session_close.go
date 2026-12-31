@@ -82,7 +82,7 @@ func newCloser(s *Server, c *core, unlock, seal flow.CodeSource) *closer {
 	cl := &closer{s: s, c: c, base: base, reqs: map[string]*closeReq{}}
 	cfg := flow.Config{
 		Keys:     s.transportKeys(),
-		Notifier: s.links, Origin: s.origin, LinkViaAgent: s.linkViaAgent(), Tunnels: s.tunnels, Answers: s.answers, PageURL: s.cfg.Web.PageURL, TTL: s.cfg.Web.TTL, Log: s.log,
+		Notifier: s.links, Origin: s.origin, LinkViaAgent: s.linkViaAgent(), Tunnels: s.tunnels, Answers: s.answers, Devices: s.askDevices, Hold: s.vault.Hold, OnDevice: s.onDevice, PageURL: s.cfg.Web.PageURL, TTL: s.cfg.Web.TTL, Log: s.log,
 		Admit: func(site.Driver, *url.URL, string) error {
 			if lim := s.limiter.Allow(closeLimitKey); lim != nil {
 				s.audit.Record(audit.Event{Event: "rate_limited", Site: "session_close", Result: lim.Reason})
@@ -377,7 +377,7 @@ func (closeDriver) NeedsLogin() bool                                            
 func (closeDriver) Probe(context.Context, *url.URL, *site.Session, *http.Client) error { return nil }
 
 func (d closeDriver) Login(ctx context.Context, _ *url.URL, ask site.Asker, _ *http.Client) (*site.Session, error) {
-	fields := []site.Field{{Name: closeField, Label: closeLabel(d.req.keys)}}
+	fields := []site.Field{{Name: closeField, Label: closeLabel(d.req.keys), Word: closeWord}}
 	for try := 1; try <= maxCloseTries; try++ {
 		creds, err := ask.Ask(ctx, "custom", fields)
 		if err != nil {
@@ -551,7 +551,7 @@ func (s *Server) awaitClose(ctx context.Context, mreq *mcp.CallToolRequest, r *c
 		case <-timer.C:
 			return closePending(r, f.Snapshot()), nil
 		case <-tick.C:
-			s.progress(ctx, mreq, &n, "waiting for the person to confirm closing the sessions (protected link sent)")
+			s.progress(ctx, mreq, &n, "waiting for the person to confirm closing the sessions ("+s.asked()+")")
 		case <-ctx.Done():
 			return nil, stopped(ctx, toolSessionClose+" again with close_id "+r.flow.ID)
 		}

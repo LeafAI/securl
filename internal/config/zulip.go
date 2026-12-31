@@ -198,7 +198,13 @@ func validZulipSite(raw string) error {
 	return nil
 }
 
-// ZulipLinks is the dedicated bot for protected links. It must be available before vault unlock.
+// The vault entries that hold the API keys of the link bot and of the webhook bot that brings answers back.
+const (
+	ZulipLinkKeyName    = "zulip_links/api_key"
+	ZulipAnswersKeyName = "zulip_links/answers_api_key"
+)
+
+// ZulipLinks is the dedicated bot for protected links. Its key is in the vault, or in a file until `securl vault migrate` has moved it.
 // The API key is never a YAML field. Only the owner sets the recipient.
 type ZulipLinks struct {
 	Site       string `yaml:"site"`

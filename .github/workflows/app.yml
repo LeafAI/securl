@@ -1,0 +1,35 @@
+name: app
+on:
+  pull_request:
+    paths: [flutter/**, internal/approverapp/**, internal/device/**, internal/devicechannel/**, go.mod, .github/workflows/app.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: 3.47.4
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: git clone -q --depth 1 -b "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter" && echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter/golib/build.sh android
+      - run: cd flutter && flutter pub get && flutter analyze && flutter test test
+      - run: cd flutter && flutter build apk --debug
+  apple:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - run: git clone -q --depth 1 -b "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter" && echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter/golib/build.sh apple
+      - run: cd flutter && flutter build macos --release
+      - run: cd flutter && flutter build ios --simulator --debug

@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -117,14 +118,85 @@ func vaultStateOverSocket(t *testing.T, sock string) string {
 	return out.State
 }
 
-// Without -daemon a securl serves stdio and nothing else: no socket is made, so nothing about the default changes.
-func TestWithoutTheDaemonFlagNoSocketIsMade(t *testing.T) {
+// Without -daemon, securl on stdio is the running daemon's: one vault and one unlock for every client.
+func TestStdioIsPassedOnToTheRunningDaemon(t *testing.T) {
+	cfg, sock, _, _ := startDaemonProcess(t)
+	client := func() *mcp.ClientSession {
+		cmd := exec.Command(binary(t), "-config", cfg)
+		cmd.Env = append(os.Environ(), "HOME="+filepath.Dir(cfg), "XDG_CONFIG_HOME="+filepath.Join(filepath.Dir(cfg), "cfg"))
+		cs, err := mcp.NewClient(&mcp.Implementation{Name: "agent", Version: "0"}, nil).Connect(context.Background(), &mcp.CommandTransport{Command: cmd}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { cs.Close() })
+		return cs
+	}
+	a, b := client(), client()
+	out, err := a.CallTool(context.Background(), &mcp.CallToolParams{Name: "vault_unlock", Arguments: map[string]any{}})
+	if err != nil || !out.IsError || !strings.Contains(fmt.Sprint(out.StructuredContent), "unlock_in_terminal") {
+		t.Errorf("an agent cannot be the first to unlock: %v %+v", err, out)
+	}
+	for i, cs := range []*mcp.ClientSession{a, b} {
+		if got := toolState(t, cs); got != "locked" {
+			t.Errorf("client %d sees %q", i, got)
+		}
+	}
+	if err := daemon.Unlock(context.Background(), sock, daemonTestPass); err != nil {
+		t.Fatal(err)
+	}
+	for i, cs := range []*mcp.ClientSession{a, b} {
+		if got := toolState(t, cs); got != "unlocked" {
+			t.Errorf("client %d does not share the unlock: %q", i, got)
+		}
+	}
+	if err := a.Close(); err != nil {
+		t.Errorf("the end of stdio is an orderly stop: %v", err)
+	}
+	if got := toolState(t, b); got != "unlocked" {
+		t.Errorf("a client that left changed the daemon: %q", got)
+	}
+}
+
+func TestStdioWithNoDaemonSaysHowToStartOne(t *testing.T) {
 	p := startBoth(t)
-	if !p.stdioAnswers(t) {
-		t.Fatalf("stdio does not answer:\n%s", p.stderr.String())
+	if p.stdioAnswers(t) {
+		t.Fatal("something answered with no daemon")
+	}
+	if err := p.cmd.Wait(); err == nil || !strings.Contains(p.stderr.String(), "`securl daemon`") {
+		t.Errorf("%v: %s", err, p.stderr.String())
 	}
 	if _, err := os.Stat(p.sock); err == nil {
 		t.Error("a socket was made without -daemon")
+	}
+}
+
+func TestARelayEndsWithAnErrorWhenTheDaemonStops(t *testing.T) {
+	cfg, _, d, _ := startDaemonProcess(t)
+	cmd := exec.Command(binary(t), "-config", cfg)
+	cmd.Env = append(os.Environ(), "HOME="+filepath.Dir(cfg), "XDG_CONFIG_HOME="+filepath.Join(filepath.Dir(cfg), "cfg"))
+	var errb safeBuf
+	cmd.Stderr = &errb
+	in, _ := cmd.StdinPipe()
+	out, _ := cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	io.WriteString(in, initialize)
+	if line, _ := bufio.NewReader(out).ReadString('\n'); !strings.Contains(line, "securl") {
+		t.Fatalf("no answer: %q %s", line, errb.String())
+	}
+	d.Process.Signal(syscall.SIGTERM)
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(errb.String(), "the daemon closed the connection") {
+			t.Errorf("%v: %s", err, errb.String())
+		}
+	case <-time.After(15 * time.Second):
+		cmd.Process.Kill()
+		t.Fatal("the relay outlived its daemon")
 	}
 }
 
@@ -332,8 +404,8 @@ func TestTheDaemonFlagIsWrittenWithOneDashAndTwoWorkToo(t *testing.T) {
 		})
 	}
 	p := startBoth(t, "-daemon=false")
-	if !p.stdioAnswers(t) {
-		t.Fatalf("stdio does not answer:\n%s", p.stderr.String())
+	if p.stdioAnswers(t) {
+		t.Fatal("-daemon=false looks for a running daemon, and there is none")
 	}
 	if _, err := os.Stat(p.sock); err == nil {
 		t.Error("-daemon=false made a socket")

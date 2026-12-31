@@ -131,6 +131,8 @@ type VaultStatusOutput struct {
 	UnlockPending  bool   `json:"unlock_pending,omitempty"`
 	FailedAttempts int    `json:"failed_attempts,omitempty"`
 	RetryAfterSecs int    `json:"retry_after_seconds,omitempty"`
+	// InTerminal: the vault has not been open since securl started, so only a person at a terminal can open it.
+	InTerminal bool `json:"unlock_in_terminal,omitempty"`
 }
 
 type Empty struct{}

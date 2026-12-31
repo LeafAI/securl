@@ -3,6 +3,7 @@ package notify
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -22,12 +23,18 @@ type zulipDM struct {
 	userID int64
 }
 
-// NewZulipLinks resolves the link bot at startup, independently of vault-backed channel sessions.
-func NewZulipLinks(z config.ZulipLinks, hc *http.Client) (Sender, error) {
+// Secrets reads an entry of the vault. Nil: the vault is not open.
+type Secrets func(name string) ([]byte, error)
+
+// ErrNoKey is a bot whose key is neither in a file, nor in the environment, nor in a vault that could be read.
+var ErrNoKey = errors.New("no bot API key was found")
+
+// NewZulipLinks makes the sender of protected links, independently of the vault-backed channel sessions.
+func NewZulipLinks(z config.ZulipLinks, hc *http.Client, secrets Secrets) (Sender, error) {
 	if err := z.Validate(); err != nil {
 		return nil, err
 	}
-	key, err := linkBotKey(z.APIKeyFile)
+	key, err := linkBotKey(z.APIKeyFile, secrets)
 	if err != nil {
 		return nil, err
 	}
@@ -38,22 +45,39 @@ func NewZulipLinks(z config.ZulipLinks, hc *http.Client) (Sender, error) {
 	return &zulipDM{client: client, userID: z.UserID}, nil
 }
 
-func linkBotKey(path string) (string, error) {
-	if path == "" {
-		key := os.Getenv("SECURL_ZULIP_LINK_API_KEY")
-		if key == "" {
-			return "", errors.New("zulip_links: set api_key_file or SECURL_ZULIP_LINK_API_KEY")
-		}
+// LinkBotKey is the API key of the link bot: from its file, the environment or the vault.
+func LinkBotKey(z config.ZulipLinks, secrets Secrets) (string, error) {
+	return linkBotKey(z.APIKeyFile, secrets)
+}
+
+func linkBotKey(path string, secrets Secrets) (string, error) {
+	if key := os.Getenv("SECURL_ZULIP_LINK_API_KEY"); path == "" && key != "" {
 		if !zulip.ValidAPIKey(key) {
 			return "", errors.New("zulip_links: invalid bot API key")
 		}
 		return key, nil
 	}
-	return keyFrom("zulip_links.api_key_file", path)
+	return botKey("zulip_links.api_key_file", path, config.ZulipLinkKeyName, secrets)
 }
 
-// keyFrom reads a bot's API key from a private file. setting names the file in errors, which never show the key.
-func keyFrom(setting, path string) (string, error) {
+// botKey reads a bot's key. A file goes before the vault: `securl vault migrate` removes the file, so one that is there was put there
+// since, to replace the key.
+func botKey(setting, path, entry string, secrets Secrets) (string, error) {
+	if path != "" {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			return ReadBotKey(setting, path)
+		}
+	}
+	if secrets != nil {
+		if b, err := secrets(entry); err == nil && zulip.ValidAPIKey(string(b)) {
+			return string(b), nil
+		}
+	}
+	return "", fmt.Errorf("%s: %w: save it in that file (chmod 600), then run `securl vault migrate`", setting, ErrNoKey)
+}
+
+// ReadBotKey reads a bot's API key from a private file. setting names the file in errors, which never show the key.
+func ReadBotKey(setting, path string) (string, error) {
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
 		return "", errors.New(setting + ": expected a readable regular file")
