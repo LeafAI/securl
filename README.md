@@ -497,6 +497,8 @@ vault are used through securl's agent socket, without leaving it.
 - The static login page was reviewed in depth: see `docs/static-page-review.md` (findings, fixes, residual risks).
   Notably, the human must compare a short **key code** shown on the page with the one in the bot message
   before the page lets them submit, and after a link is accepted the page can only talk to that link's tunnel.
+- A phone can be paired (`securl approver pair`, optional). Its app checks that this computer signed a request, and an answer without the
+  phone's signature is refused, so a forged link, a changed message or a changed page gets nothing. See `docs/APPROVER.md`.
 - Agent-supplied text (`reason`, SQL title/remark/SQL) is escaped before it is put in DingTalk markdown, so it
   cannot add links or formatting to the message the human acts on.
 - `security.allowed_hosts` limits which sites the agent can target.
@@ -784,7 +786,7 @@ securl archery run-sql --url https://archery.corp.example --instance x --databas
   targets|query|exec`, `securl telegram targets|send|read`, `securl zulip targets|send|read|follow`, `securl dingtalk targets|send`, `securl redis targets|query|exec`, `securl rocketmq targets|read`, `securl approvals status|end|policy`, `securl ssh key-list` and `securl archery instances|groups|query|run-sql|wait|workflow-status|cancel`. `securl session close`
   asks a person to confirm and waits for them. The flags of a command are `securl <group> <command> --help`. Besides the
   tools: `securl ssh generate|import|export|policy|delete|list|public|env`, `securl vault init|status|passwd|migrate`, `securl unlock`, `securl daemon` (and `status`, `install`, `uninstall`),
-  `securl doctor`, `securl config ...`, `securl page [dir]` (write the login page to a directory, to host it yourself),
+  `securl approver pair|list|remove|web`, `securl doctor`, `securl config ...`, `securl page [dir]` (write the login page to a directory, to host it yourself),
   `securl serve` and `securl version`. `-config <file>` and `--no-daemon` may stand anywhere; `--wait=false` makes a command
   that would wait for a person print the pending answer and exit `4` at once.
 - A tool `group_name` is `securl group name` (`archery_run_sql` is `securl archery run-sql`); a tool with no group is one
@@ -875,6 +877,26 @@ An **unlock code** (long period) hides the site, the tunnel address and the one-
 you type the code in the page; a **sealing code** (30 s) is mixed into the key that seals what you type. They sit on top of
 the always-on AES-256-GCM seal and the OpenPGP layer, are never sent anywhere, and are not a substitute for either. See
 `DESIGN.md` 4.2a for what they do and do not protect against, and `docs/OPERATING.md` for the commands.
+
+## Answer on a paired phone (optional)
+
+With the Securl Approver app (`android/`, Android 11 or later) a request is answered on a phone that was paired with this computer, with a
+fingerprint, instead of on the web page. The app shows the site with its scheme, the agent's reason and what securl will do, and accepts
+only requests that this computer signed.
+
+```
+securl approver pair          # shows a code to scan; compare the six digits
+securl approver list
+securl approver remove <id>   # a lost phone
+securl approver activate      # answer in the app, connected through this computer's SSH server
+securl approver web on|off    # let the web page answer too (off once a phone is paired)
+```
+
+With the `approver` settings the app keeps a connection to the daemon, through the computer's SSH server, on a private network or a VPN: requests appear in
+it by themselves, with no link and no tunnel, and a link is sent only when the app is not open. The app can fill in a login from
+1Password or another password manager of the phone.
+
+`docs/APPROVER.md` has the set-up, what it does and does not protect against, and the protocol.
 
 ## Roadmap
 

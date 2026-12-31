@@ -190,7 +190,7 @@ func (s *Server) ensureLoginMode(ctx context.Context, req *mcp.CallToolRequest, 
 	default:
 	}
 	if !wait {
-		return pendingOut(f), nil
+		return s.pendingOut(f), nil
 	}
 	return s.await(ctx, req, f, max)
 }
@@ -202,7 +202,7 @@ func (s *Server) await(ctx context.Context, req *mcp.CallToolRequest, f *flow.Fl
 	timer := time.NewTimer(max)
 	defer timer.Stop()
 	var n progress
-	s.progress(ctx, req, &n, describe(f))
+	s.progress(ctx, req, &n, s.describe(f))
 	var fresh <-chan time.Time // with the link going to the agent, a link it has not been handed yet ends the wait
 	if f.ViaAgent() {
 		lt := time.NewTicker(50 * time.Millisecond)
@@ -213,7 +213,7 @@ func (s *Server) await(ctx context.Context, req *mcp.CallToolRequest, f *flow.Fl
 		select {
 		case <-fresh:
 			if _, ok := f.ClaimLink(); ok {
-				return pendingOut(f), nil
+				return s.pendingOut(f), nil
 			}
 		case <-f.Done():
 			r := f.Result()
@@ -223,9 +223,9 @@ func (s *Server) await(ctx context.Context, req *mcp.CallToolRequest, f *flow.Fl
 			out := sessionOutput(f.Site, f.Base, r.Session)
 			return &out, nil
 		case <-timer.C:
-			return pendingOut(f), nil
+			return s.pendingOut(f), nil
 		case <-tick.C:
-			s.progress(ctx, req, &n, describe(f))
+			s.progress(ctx, req, &n, s.describe(f))
 		case <-ctx.Done():
 			return nil, stopped(ctx, toolSessionWait+" with login_id "+f.ID)
 		}
@@ -239,14 +239,14 @@ func stopped(ctx context.Context, resume string) *ToolError {
 	return e
 }
 
-func describe(f *flow.Flow) string {
+func (s *Server) describe(f *flow.Flow) string {
 	sn := f.Snapshot()
 	switch sn.Phase {
 	case "waiting_human":
-		if f.ViaAgent() {
+		if f.ViaAgent() && !f.Direct() {
 			return fmt.Sprintf("waiting for the human to complete the %q step on %s (the link was handed to the agent)", sn.Mode, f.Base.Host)
 		}
-		return fmt.Sprintf("waiting for the human to complete the %q step on %s (protected link sent)", sn.Mode, f.Base.Host)
+		return fmt.Sprintf("waiting for the human to complete the %q step on %s (%s)", sn.Mode, f.Base.Host, s.whereAsked(f))
 	case "working":
 		return "logging in to " + f.Base.Host
 	case "done":
@@ -255,11 +255,28 @@ func describe(f *flow.Flow) string {
 	return "starting the login flow for " + f.Base.Host
 }
 
-func pendingOut(f *flow.Flow) *LoginOutput {
+func (s *Server) pendingOut(f *flow.Flow) *LoginOutput {
 	sn := f.Snapshot()
 	return &LoginOutput{Status: "pending", Site: f.Site, BaseURL: f.Base.String(), LoginID: f.ID,
 		WaitingFor: sn.Mode, Round: sn.Round, ExpiresAt: fmtTime(sn.ExpiresAt), NextTool: nextSessionWait,
-		LinkHandover: handover(sn, "the login page", f.Origin())}
+		LinkHandover: s.handover(f, sn, "the login page")}
+}
+
+// handover is what the agent is told about where the person is asked.
+func (s *Server) handover(f *flow.Flow, sn flow.Snapshot, what string) LinkHandover {
+	origin := f.Origin()
+	if f.Direct() && sn.Link != "" {
+		h := handover(sn, what, origin)
+		if _, frag, ok := strings.Cut(sn.Link, "#"); ok {
+			h.AppLink = "securl-approver://request?" + frag
+		}
+		h.Instruction += " The page opens the Securl Approver app on their paired phone, where they answer; app_link opens the app without the page: show both. They are given because the app was not open. Opening the app by itself is enough too."
+		return h
+	}
+	if f.Direct() {
+		return LinkHandover{Origin: &origin, Instruction: "The request is " + s.whereAsked(f) + ". There is no link to give. Tell the user what you asked for and why, and call the tool named in next_tool; it waits for them."}
+	}
+	return handover(sn, what, origin)
 }
 
 // handover always identifies the serving process; only agent delivery includes a link and presentation instructions.

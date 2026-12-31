@@ -154,9 +154,16 @@ func announce(env Env, out map[string]any) {
 	announceOrigin(env, out)
 	if link, _ := out["link"].(string); link != "" {
 		fmt.Fprintf(env.Err, "\nOpen this link, compare the key code and type what the page asks for:\n\n  %s\n\n  key code: %v\n\n", link, out["key_code"])
+		if direct, _ := out["app_link"].(string); direct != "" {
+			fmt.Fprintf(env.Err, "Or open this one on the paired phone, which goes straight to the app:\n\n  %s\n\n", direct)
+		}
 		return
 	}
 	if w, _ := out["waiting_for"].(string); w != "" {
+		if say, _ := out["instruction"].(string); say != "" { // no link: the request is on a paired phone
+			fmt.Fprintf(env.Err, "waiting for the person to complete the %q step in the Securl Approver app (open it if nothing appears)...\n", w)
+			return
+		}
 		fmt.Fprintf(env.Err, "waiting for the person to complete the %q step (a message was sent)...\n", w)
 	}
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/LeafAI/securl/internal/approver"
 	"github.com/LeafAI/securl/internal/audit"
 	"github.com/LeafAI/securl/internal/flow"
 	"github.com/LeafAI/securl/internal/site"
@@ -42,11 +43,12 @@ func newUnlocker(s *Server) *unlocker {
 	u.mgr = flow.NewManager(flow.Config{
 		Keys:     s.transportKeys(),
 		Notifier: s.links, Origin: s.origin, LinkViaAgent: s.linkViaAgent(), Tunnels: s.tunnels, Answers: s.answers, PageURL: s.cfg.Web.PageURL, TTL: s.cfg.Vault.UnlockTTL, Log: s.log,
+		Approver: func() (*approver.Pairing, error) { return approver.ReadMirror(s.vault.Dir()) }, OnPhone: s.onPhone, Direct: s.direct(),
 		OnTunnel: func(f *flow.Flow, provider string, attempts int) {
 			s.audit.Record(audit.Event{Event: "tunnel", Site: "vault", Tunnel: provider, Attempts: attempts})
 		},
 		OnRound: func(f *flow.Flow, mode string, round int) {
-			s.audit.Record(audit.Event{Event: "vault_unlock_round", Round: round, Delivery: s.delivery()})
+			s.audit.Record(audit.Event{Event: "vault_unlock_round", Round: round, Delivery: s.delivery(f)})
 		},
 		Purpose: &flow.Purpose{
 			Title:   "Vault unlock",
@@ -184,9 +186,9 @@ func (s *Server) vaultUnlock(ctx context.Context, req *mcp.CallToolRequest, in V
 	return s.awaitUnlock(ctx, req, f, max)
 }
 
-func unlockPending(f *flow.Flow, sn flow.Snapshot) VaultUnlockOutput {
+func (s *Server) unlockPending(f *flow.Flow, sn flow.Snapshot) VaultUnlockOutput {
 	return VaultUnlockOutput{Status: "pending", LoginID: f.ID, WaitingFor: "vault passphrase", ExpiresAt: fmtTime(sn.ExpiresAt),
-		NextTool: nextVaultUnlock, LinkHandover: handover(sn, "the page", f.Origin())}
+		NextTool: nextVaultUnlock, LinkHandover: s.handover(f, sn, "the page")}
 }
 
 func (s *Server) awaitUnlock(ctx context.Context, req *mcp.CallToolRequest, f *flow.Flow, max time.Duration) (any, *ToolError) {
@@ -205,7 +207,7 @@ func (s *Server) awaitUnlock(ctx context.Context, req *mcp.CallToolRequest, f *f
 		select {
 		case <-fresh:
 			if sn, ok := f.ClaimLink(); ok {
-				return unlockPending(f, sn), nil
+				return s.unlockPending(f, sn), nil
 			}
 		case <-f.Done():
 			if err := f.Result().Err; err != nil {
@@ -216,9 +218,9 @@ func (s *Server) awaitUnlock(ctx context.Context, req *mcp.CallToolRequest, f *f
 			}
 			return VaultUnlockOutput{Status: "unlocked"}, nil
 		case <-timer.C:
-			return unlockPending(f, f.Snapshot()), nil
+			return s.unlockPending(f, f.Snapshot()), nil
 		case <-tick.C:
-			s.progress(ctx, req, &n, "waiting for the person to type the vault passphrase (protected link sent)")
+			s.progress(ctx, req, &n, "waiting for the person to type the vault passphrase ("+s.whereAsked(f)+")")
 		case <-ctx.Done():
 			return nil, stopped(ctx, toolVaultUnlock+" with unlock_id "+f.ID)
 		}

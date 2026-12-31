@@ -14,6 +14,7 @@
 //	securl page [dir]            write the static login page (to open locally instead of GitHub Pages)
 //	securl doctor [-tunnel] [-send]  check the setup, try the tunnel providers, send a test message
 //	securl config <command>      guided, validated editing of the config file (init, site add, set, show, ...)
+//	securl approver <command>    pair a phone with the Securl Approver app (pair), so that requests are answered in it; list, remove
 //	securl vault <command>       make the vault that holds every secret (init), look at it (status), change its passphrase (passwd)
 package main
 
@@ -86,6 +87,10 @@ func main() {
 
 	if len(os.Args) > 2 && os.Args[1] == "approvals" && os.Args[2] == "policy" {
 		os.Exit(runApprovalsPolicy(os.Args[3:]))
+	}
+
+	if len(os.Args) > 1 && os.Args[1] == "approver" {
+		os.Exit(runApprover(os.Args[2:]))
 	}
 
 	if len(os.Args) == 4 && os.Args[1] == tunnel.ConnectCommand { // run by ssh, for tunnel.proxy

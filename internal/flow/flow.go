@@ -3,6 +3,7 @@
 package flow
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/LeafAI/securl/internal/api"
+	"github.com/LeafAI/securl/internal/approver"
 	"github.com/LeafAI/securl/internal/keyring"
 	"github.com/LeafAI/securl/internal/notify"
 	"github.com/LeafAI/securl/internal/site"
@@ -71,6 +73,29 @@ type Answers interface {
 	Listen(ctx context.Context, topic string, take func(answer []byte) bool)
 }
 
+// Direct takes requests to paired phones that keep a connection to securl (internal/phonelink): there is no tunnel and no message.
+type Direct interface {
+	// Ready says whether phones can connect.
+	Ready() bool
+	// Open lets the phones reach a handler, at the address it returns.
+	Open(h http.Handler) (address string, closeIt func())
+	// Show gives a request to the phones until Withdraw; the same id again replaces it.
+	Show(id, link string)
+	// Reached says whether a phone said that it has the request.
+	Reached(id string) bool
+	Withdraw(id string)
+}
+
+// directTunnel is the place of a tunnel in a flow that has none.
+type directTunnel struct {
+	address string
+	closeIt func()
+}
+
+func (d directTunnel) PublicURL() string   { return d.address }
+func (directTunnel) Done() <-chan struct{} { return nil }
+func (d directTunnel) Close()              { d.closeIt() }
+
 // Purpose describes what a flow asks the person for, when that is not a login to a site. Without one, a flow is a login
 // request for the site's host, as it always was.
 type Purpose struct {
@@ -119,6 +144,17 @@ type Config struct {
 	// provider can drop a public name while the ssh process keeps running, so "ssh is alive" does not mean "the link
 	// works".
 	ProbeEvery time.Duration
+	// Approver, when set, returns the paired phones, nil when there are none. With a phone every link is signed for its app and
+	// every answer has to be signed by it (unless the owner lets the web page answer too). It is asked again for every link and
+	// every answer, so a phone that was removed is out at once. An error stops the request: it is not "no phone".
+	Approver func() (*approver.Pairing, error)
+	// Direct, when set, is used before anything else for requests that only a paired phone may answer.
+	Direct Direct
+	// DirectWait is how long a phone has to say that it has a request. After that the person is sent a link that opens the app. Zero
+	// means 3 seconds.
+	DirectWait time.Duration
+	// OnPhone, when set, is told which paired phone gave an answer that was taken.
+	OnPhone func(f *Flow, phone approver.Phone, mode string, round int)
 	// OnTunnel, when set, is told which provider carries a flow's tunnel (for the audit log).
 	OnTunnel func(f *Flow, provider string, attempts int)
 	Log      func(format string, args ...any)
@@ -203,8 +239,11 @@ type Flow struct {
 	tn     Tunnel
 	cur    *api.Round
 	rounds int
-	fetch  bool   // the answers are fetched (Config.Answers): there is no tunnel, and the page cannot ask how it ended
-	lastly string // the step that was answered last
+	phone  approver.Phone // who gave the last answer; empty when it was the web page
+	app    bool           // the link that was made last is for the paired app only
+	fetch  bool           // the answers are fetched (Config.Answers): there is no tunnel, and the page cannot ask how it ended
+	direct bool           // the requests go to the connected phones (Config.Direct)
+	lastly string         // the step that was answered last
 	// listening is the fetching of answers, which cleans up after itself once it has one.
 	listening sync.WaitGroup
 
@@ -406,8 +445,21 @@ func (f *Flow) ClaimLink() (Snapshot, bool) {
 	return sn, fresh
 }
 
-// ViaAgent reports whether this flow hands its links to the agent.
+// ViaAgent reports whether this flow hands its links to the agent. One that asks a connected phone has a link only when the phone does
+// not get the request.
 func (f *Flow) ViaAgent() bool { return f.m != nil && f.m.cfg.LinkViaAgent }
+
+// Direct reports whether requests go to the connected phones.
+func (f *Flow) Direct() bool { return f.m != nil && f.m.Direct() }
+
+// Direct reports whether a request made now would go to the connected phones.
+func (m *Manager) Direct() bool {
+	if m.cfg.Direct == nil || !m.cfg.Direct.Ready() {
+		return false
+	}
+	p, err := m.phones()
+	return err == nil && p.Connects() && !p.Web
+}
 
 // offerLink keeps the link of the open round for the agent to pass on.
 func (f *Flow) offerLink(link, keyCode string) {
@@ -417,7 +469,12 @@ func (f *Flow) offerLink(link, keyCode string) {
 }
 
 // withdrawLink drops the link once its round is over, so it is never handed out after the person has answered.
-func (f *Flow) withdrawLink() { f.offerLink("", "") }
+func (f *Flow) withdrawLink() {
+	f.offerLink("", "")
+	if f.m.cfg.Direct != nil {
+		f.m.cfg.Direct.Withdraw(f.ID)
+	}
+}
 
 func (f *Flow) set(s Snapshot) {
 	f.mu.Lock()
@@ -443,6 +500,14 @@ func (f *Flow) setup(ctx context.Context) error {
 	srv := api.NewServer(key)
 	if f.m.cfg.Seal != nil {
 		srv.SetFactor(f.m.cfg.Seal)
+	}
+	if f.m.Direct() {
+		address, closeIt := f.m.cfg.Direct.Open(srv)
+		f.key, f.srv, f.tn, f.direct = key, srv, directTunnel{address, closeIt}, true
+		if cb := f.m.cfg.OnTunnel; cb != nil {
+			cb(f, "phone", 1)
+		}
+		return nil
 	}
 	if a := f.m.cfg.Answers; a != nil {
 		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -679,6 +744,7 @@ func (f *Flow) askRound(ctx context.Context, mode string, fields []site.Field, a
 	}
 	round := f.srv.NewRoundAt(web.BoundSite(displaySite), mode, f.rounds, time.Now())
 	f.cur = round
+	round.Check(func(env api.Envelope) error { return f.checkAnswer(round, env) })
 
 	pub, err := f.key.PublicKeyBinary()
 	if err != nil {
@@ -686,6 +752,32 @@ func (f *Flow) askRound(ctx context.Context, mode string, fields []site.Field, a
 	}
 	cf := linkFields(mode, fields)
 	expires := time.Now().Add(f.m.cfg.TTL)
+	// deliver gives the link to the person, by message or through the agent.
+	deliver := func(link, note string) error {
+		title := "Login request: " + f.Base.Host
+		if p := f.purpose(); p != nil {
+			title = p.Title
+		}
+		if note != "" {
+			// The title is what the chat list shows, so the mark goes there too; the note is its own paragraph, or the
+			// heading that follows it is not a heading any more.
+			title = replacementMark + " - " + title
+			note += "\n\n"
+		}
+		if f.fetch && f.lastly == mode {
+			// The page could not be told, so the next message is where the person learns it.
+			note = "**This step is asked for again:** the last answer may not have been right.\n\n" + note
+		}
+		if f.m.cfg.LinkViaAgent {
+			f.offerLink(link, keyCode(f.key.Fingerprint()))
+			return nil
+		}
+		if err := f.m.cfg.Notifier.Markdown(ctx, title, message(f, mode, f.rounds, link, f.key.Fingerprint(), expires, note, f.m.cfg.Unlock != nil, f.m.cfg.Seal != nil)); err != nil {
+			return fmt.Errorf("%w: %s", ErrNotify, notify.Redact(err.Error()))
+		}
+		return nil
+	}
+	var later func() error // sends the link of a request that is shown on the phones
 	send := func(note string) error {
 		var address string
 		if f.fetch {
@@ -710,32 +802,31 @@ func (f *Flow) askRound(ctx context.Context, mode string, fields []site.Field, a
 		}
 		// A factor that is switched on but cannot be applied stops the login here. A plain link would make the person
 		// believe that the parameters are hidden.
+		phones, err := f.m.phones()
+		if err != nil {
+			return fmt.Errorf("%w: %v", ErrFactor, err)
+		}
+		if phones.Active() {
+			wr.AppOnly = !phones.Web || f.direct
+			wr.Extra, wr.About = phones.Describe(f.request(expires))
+		}
+		f.app = wr.AppOnly
 		link, err := web.LinkChecked(f.m.cfg.PageURL, wr)
 		if err != nil {
 			return fmt.Errorf("%w: %v", ErrFactor, err)
 		}
-		title := "Login request: " + f.Base.Host
-		if p := f.purpose(); p != nil {
-			title = p.Title
+		if phones.Active() {
+			link = phones.Sign(link)
 		}
-		if note != "" {
-			// The title is what the chat list shows, so the mark goes there too; the note is its own paragraph, or the
-			// heading that follows it is not a heading any more.
-			title = replacementMark + " - " + title
-			note += "\n\n"
-		}
-		if f.fetch && f.lastly == mode {
-			// The page could not be told, so the next message is where the person learns it.
-			note = "**This step is asked for again:** the last answer may not have been right.\n\n" + note
-		}
-		if f.m.cfg.LinkViaAgent {
-			f.offerLink(link, keyCode(f.key.Fingerprint()))
+		if f.direct {
+			if !phones.Active() {
+				return fmt.Errorf("%w: no phone is paired any more", ErrFactor)
+			}
+			f.m.cfg.Direct.Show(f.ID, link)
+			later = func() error { return deliver(link, note) }
 			return nil
 		}
-		if err := f.m.cfg.Notifier.Markdown(ctx, title, message(f, mode, f.rounds, link, f.key.Fingerprint(), expires, note, f.m.cfg.Unlock != nil, f.m.cfg.Seal != nil)); err != nil {
-			return fmt.Errorf("%w: %s", ErrNotify, notify.Redact(err.Error()))
-		}
-		return nil
+		return deliver(link, note)
 	}
 	if err := send(""); err != nil {
 		return nil, err
@@ -762,13 +853,30 @@ func (f *Flow) askRound(ctx context.Context, mode string, fields []site.Field, a
 	} else {
 		tunnelGone = f.tn.Done()
 	}
+	var unseen <-chan time.Time
+	if f.direct {
+		wait := cmp.Or(f.m.cfg.DirectWait, 3*time.Second)
+		timer := time.NewTimer(wait)
+		defer timer.Stop()
+		unseen = timer.C
+	}
 	check := time.NewTicker(f.m.cfg.ProbeEvery)
 	defer check.Stop()
 	missed := 0
 	for {
 		select {
+		case <-unseen:
+			if f.m.cfg.Direct.Reached(f.ID) {
+				continue
+			}
+			// the app is not open: it can still answer, so a link that cannot be sent is not the end
+			if err := later(); err != nil {
+				f.logf("no phone has the request yet, and no link was sent: %v", err)
+				continue
+			}
+			f.logf("no phone has the request yet: a link that opens the app was sent")
 		case <-check.C:
-			if f.fetch {
+			if f.fetch || f.direct {
 				continue
 			}
 			// The ssh process can be alive while the provider has dropped the public name: the person's link would
@@ -802,6 +910,12 @@ func (f *Flow) askRound(ctx context.Context, mode string, fields []site.Field, a
 				round.SetStatus(api.StateFailed, "expired")
 				return nil, ErrHumanTimeout
 			}
+			f.mu.Lock()
+			ph := f.phone
+			f.mu.Unlock()
+			if cb := f.m.cfg.OnPhone; cb != nil && ph.ID != "" {
+				cb(f, ph, mode, f.rounds)
+			}
 			if r.sub.Action == api.ActionReject {
 				f.lastly = mode
 				round.SetStatus(api.StateRejected, "")
@@ -833,6 +947,61 @@ func (f *Flow) askRound(ctx context.Context, mode string, fields []site.Field, a
 			return nil, ctx.Err()
 		}
 	}
+}
+
+// phones returns the paired phones, nil when there are none.
+func (m *Manager) phones() (*approver.Pairing, error) {
+	if m.cfg.Approver == nil {
+		return nil, nil
+	}
+	p, err := m.cfg.Approver()
+	if err != nil {
+		return nil, fmt.Errorf("the paired phones cannot be read: %w", err)
+	}
+	return p, nil
+}
+
+// request is what the app shows of this flow.
+func (f *Flow) request(expires time.Time) approver.Request {
+	r := approver.Request{Reason: cut(f.Reason, 200), Detail: cut(f.Detail, maxDetail), Expires: expires}
+	if p := f.purpose(); p != nil {
+		r.Heading, r.Warning = p.Heading, p.Warning
+	} else {
+		r.Origin = f.Base.Scheme + "://" + f.Base.Host
+	}
+	return r
+}
+
+// cut shortens a text to at most n characters.
+func cut(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
+}
+
+// checkAnswer decides whether an answer may be taken from who gave it.
+func (f *Flow) checkAnswer(round *api.Round, env api.Envelope) error {
+	phones, err := f.m.phones()
+	if err != nil {
+		return errors.New("the paired phones cannot be read")
+	}
+	if !phones.Active() {
+		if env.Phone != "" {
+			return approver.ErrUnknownPhone
+		}
+		return nil
+	}
+	ph, err := phones.Check(approver.Answer{Fingerprint: f.key.Fingerprint(), Site: round.Site, Mode: round.Mode, Round: round.N,
+		Nonce: env.Nonce, Sealed: env.Sealed, Phone: env.Phone, Signature: env.Signature})
+	if err != nil {
+		f.logf("an answer was refused: %v", err)
+		return err
+	}
+	f.mu.Lock()
+	f.phone = ph
+	f.mu.Unlock()
+	return nil
 }
 
 // finish records the result and ends the tunnel's life. A tunnel serves exactly one login:
@@ -932,6 +1101,11 @@ func message(f *Flow, mode string, n int, link, fpr string, expires time.Time, n
 			closing = "You can also press **Reject** on the page. " + p.Warning
 		}
 	}
+	where := "page"
+	if f.app {
+		linkText, where = "Open in the Securl Approver app", "app"
+		closing = strings.ReplaceAll(closing, "on the page", "in the app") + " The page behind the link only opens the app: never type a password on it."
+	}
 	reason := notify.Escape(f.Reason, 200)
 	if reason == "" {
 		reason = "(not given)"
@@ -939,13 +1113,18 @@ func message(f *Flow, mode string, n int, link, fpr string, expires time.Time, n
 	if f.Detail != "" {
 		reason += "\n- **What securl will do** (securl's own words, not the agent's): " + notify.Escape(f.Detail, maxDetail)
 	}
+	if f.direct {
+		if _, frag, ok := strings.Cut(link, "#"); ok {
+			closing = "[Open the app directly](securl-approver://request?" + frag + "), if your messenger allows that.\n\n" + closing
+		}
+	}
 	short := keyCode(fpr)
 	return note + fmt.Sprintf("### %s\n\n"+
-		"- **Step %d**: %s\n- **Requested by AI agent**: %s\n- **Expires**: %s\n- **Key code** (compare it with the page): `%s`\n\n"+
+		"- **Step %d**: %s\n- **Requested by AI agent**: %s\n- **Expires**: %s\n- **Key code** (compare it with the %s): `%s`\n\n"+
 		"%s"+
 		"[%s](%s)\n\n"+
 		"%s",
-		heading, n, step, reason, expires.Format("15:04:05"), short, codeNotes(unlockOn, sealOn), linkText, link, closing)
+		heading, n, step, reason, expires.Format("15:04:05"), where, short, codeNotes(unlockOn, sealOn), linkText, link, closing)
 }
 
 // keyCode is the verification code the page shows, "8885 4F38 DA77 58C0": the last 16 characters of the key's fingerprint.

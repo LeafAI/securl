@@ -332,6 +332,13 @@ Optional hardening: `securl config totp init` makes two authenticator codes. The
 address in the protected link until the user types it; the sealing code (30 s) is mixed into the key that seals what is
 typed. 1Password supports periods up to 10 minutes. Check with `securl config totp status`.
 
+The user can also pair a phone, so that requests are answered in the Securl Approver app and not on the page: `securl approver pair`, on
+their own terminal (it asks for the vault passphrase; never run it for them). Then an answer from the page is refused: if the user says
+that the page only opens an app, that is as it should be.
+
+With the `approver` settings the request appears in the app by itself, and a `pending` answer has an `instruction` but no `link`: tell the user
+to look at their phone, and wait. When the app is not open, `link` and `app_link` come as well; show both.
+
 ## 4. Use it: the order of tool calls
 
 The server starts **locked**. Follow this order and do not skip a step.

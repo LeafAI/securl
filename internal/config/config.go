@@ -4,8 +4,10 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -66,6 +68,8 @@ type Config struct {
 	// API key is typed on a page and kept in the vault.
 	Zulip  []Zulip `yaml:"zulip"`
 	Daemon Daemon  `yaml:"daemon"`
+	// Approver lets paired phones connect to the daemon.
+	Approver Approver `yaml:"approver"`
 	// Identity labels this securl instance in link messages, chat headers, and origin metadata
 	// instead of the machine's OS hostname. Empty means os.Hostname().
 	Identity string `yaml:"identity"`
@@ -80,6 +84,49 @@ type Daemon struct {
 	// Socket is the Unix socket the daemon listens on and the commands connect to. The default is "securl.sock" in the
 	// user's runtime directory, or in a private directory under the temporary one; the file is made for the owner alone.
 	Socket string `yaml:"socket"`
+}
+
+// Approver lets phones with the Securl Approver app connect, through this computer's SSH server: its address as the phones see it, and
+// the account and key that they use there. securl opens no port. The key can do nothing but reach securl: see `securl approver
+// relay-key`, which makes it and prints the line for authorized_keys. Without this the app is reached by links and tunnels only.
+type Approver struct {
+	Address string `yaml:"address"` // host:port
+	User    string `yaml:"user"`
+	// Key is the file with the private key (default: approver-relay.key next to the config file).
+	Key string `yaml:"key"`
+	// HostKey is the server's ssh-ed25519 key, as in known_hosts without the name (default: read from SystemHostKey).
+	HostKey string `yaml:"host_key"`
+	// Dir is where the daemon and that account meet, in a place that both reach (default: /tmp/securl-approver-<user id>).
+	Dir string `yaml:"dir"`
+}
+
+// SystemHostKey is where an SSH server has its public key.
+const SystemHostKey = "/etc/ssh/ssh_host_ed25519_key.pub"
+
+// On says whether phones connect.
+func (a Approver) On() bool { return a != Approver{} }
+
+var (
+	sshUser   = regexp.MustCompile(`^[a-z_][a-z0-9_.-]{0,31}$`)
+	plainPath = regexp.MustCompile(`^/[A-Za-z0-9/_.-]{1,80}$`) // it goes into authorized_keys, and a socket's path is short
+)
+
+// Validate checks what is set.
+func (a Approver) Validate() error {
+	if !a.On() {
+		return nil
+	}
+	host, port, err := net.SplitHostPort(a.Address)
+	if n, perr := strconv.Atoi(port); err != nil || perr != nil || host == "" || n < 1 || n > 65535 {
+		return fmt.Errorf("approver.address: %q is not host:port", a.Address)
+	}
+	if !sshUser.MatchString(a.User) || a.User == "root" {
+		return fmt.Errorf("approver.user: %q is not an account for this; make one that can do nothing else", a.User)
+	}
+	if a.Dir != "" && !plainPath.MatchString(a.Dir) {
+		return fmt.Errorf("approver.dir: %q is not a short, plain, absolute path", a.Dir)
+	}
+	return nil
 }
 
 // Vault configures the encrypted store that holds every secret login keeps (logged-in sessions, TOTP secrets). It is
@@ -220,6 +267,9 @@ func (s Security) Sources(secrets SecretReader) (link, seal *totp.Source, err er
 // Validate checks the settings that depend on one another.
 func (c *Config) Validate() error {
 	if err := c.Security.Validate(); err != nil {
+		return err
+	}
+	if err := c.Approver.Validate(); err != nil {
 		return err
 	}
 	if err := validateDatabases(c.Databases); err != nil {
@@ -453,6 +503,14 @@ func (c *Config) applyDefaults(dir string) {
 	}
 	if c.Vault.UnlockTTL == 0 {
 		c.Vault.UnlockTTL = 10 * time.Minute
+	}
+	if c.Approver.On() {
+		if c.Approver.Key == "" {
+			c.Approver.Key = filepath.Join(dir, "approver-relay.key")
+		}
+		if c.Approver.Dir == "" {
+			c.Approver.Dir = fmt.Sprintf("/tmp/securl-approver-%d", os.Getuid())
+		}
 	}
 	if c.Web.PageURL == "" {
 		c.Web.PageURL = "https://leafai.github.io/securl/"

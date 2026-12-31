@@ -65,6 +65,7 @@ type LoginOutput struct {
 type LinkHandover struct {
 	Origin      *notify.Origin `json:"origin,omitempty" jsonschema:"The securl process asking for human action; not the destination site."`
 	Link        string         `json:"link,omitempty"`
+	AppLink     string         `json:"app_link,omitempty" jsonschema:"Opens the Securl Approver app on the user's phone without the page."`
 	KeyCode     string         `json:"key_code,omitempty"`
 	Instruction string         `json:"instruction,omitempty"`
 }

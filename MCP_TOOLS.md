@@ -162,7 +162,7 @@ Output (`oneOf` by `status`)
   "waiting_for":"login" | "totp" | "custom" | "credential_setup" | "credential_setup_x" | "credential_replace" | "credential_replace_x" | "credential_totp" | "daily_approval" | "shared_approval",      // the current round
   "round":1, "expires_at":"2026-10-10T08:10:00Z", // when the human link stops working
   "next_tool":"session_wait",
-  "link":"https://...#...", "key_code":"8885 4F38 DA77 58C0", "instruction":"..." }   // only with link_via_agent, see below
+  "link":"https://...#...", "key_code":"8885 4F38 DA77 58C0", "instruction":"..." }   // only with link_via_agent, see below; "app_link" too when a paired phone that connects did not get the request
 ```
 **Request origin.** Pending `session_open` / `session_wait`, `vault_unlock` and `session_close` answers include
 `"origin":{"hostname":"build-worker-1","user":"alice","pid":1234,"os":"linux","arch":"amd64"}`.

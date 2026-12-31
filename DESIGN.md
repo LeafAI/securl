@@ -52,6 +52,8 @@ internal/
   api/                       # one-shot JSON API behind the tunnel: /submit, /status per round (no HTML)
   web/                       # static login.html + vendored openpgp.min.js (go:embed; see 4.3)
   tunnel/                    # Provider interface, built-ins, custom providers, ssh runner, fallback
+  approver/                  # paired phones: signs requests, checks the signature of answers, the pairing itself (docs/APPROVER.md)
+  phonelink/                 # the connection that a paired phone keeps to the daemon: SSH with one subsystem and nothing else
   notify/                    # DingTalk webhook and Zulip DM delivery
   site/                      # Driver interface + registry
     gitlab/ kibana/ kubesphere/ nightingale/ archery/ skywalking/
@@ -64,6 +66,7 @@ internal/
     generic/                 # declarative form/JSON login driven by YAML (any other site)
   session/                   # cache, singleflight per host, validity probe
   config/                    # ~/.config/securl/config.yaml + env overrides
+android/                     # the Securl Approver app (Kotlin); its protocol package has no Android in it and is tested on the JVM
 ```
 
 Dependencies: `modelcontextprotocol/go-sdk` (MCP), `ProtonMail/go-crypto/openpgp`
@@ -436,6 +439,16 @@ MCP registration: `claude mcp add login -- login`.
   path; a compromised repo/release would compromise users) and the selected bot delivering the link
   unmodified. For stricter setups, self-host the page (`web.page_url`) or use the local copy from
   `securl page`.
+- **A paired phone removes that trust.** The computer signs every link and the phone every answer (`docs/APPROVER.md`), so neither the
+  origin of the page nor the bot can put another key in or read what is typed. What is left is the computer and the phone. The computer's
+  signing key has a copy outside the vault, in `approver.json` (0600), to sign the request that opens the vault: another process of
+  the same user could use it to forge a request to the phone, and to nobody else.
+- **The way in for paired phones** (`approver`, off by default) is no port: the computer's SSH server hands them to a Unix socket, which takes
+  one account only. securl speaks SSH there with one subsystem. A client that does not hold the
+  connection key of a paired phone gets no further than the handshake, which has a deadline and a limit on how many run at once.
+  Being connected approves nothing: every answer has the phone's signature as well, and goes through the same checks as one from a tunnel.
+  The relay key that the SSH server knows is held to that socket by `restrict,command=` in `authorized_keys`, so it depends on that line and on
+  an account without other rights.
 - Private key stays local, 0600; plaintext password zeroed after use, never logged; MCP responses
   contain no credential. Replay protection via nonce+ts+round; token compared constant-time.
 - No tool result carries a cookie, token or authorization header: `request` injects them and scrubs the answer.

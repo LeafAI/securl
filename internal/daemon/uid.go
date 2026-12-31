@@ -2,7 +2,20 @@
 
 package daemon
 
-import "fmt"
+import (
+	"fmt"
+	"net"
+	"os"
+)
+
+// CheckPeer refuses a connection that is not from the user who runs the daemon.
+func CheckPeer(c net.Conn) error {
+	uid, err := peerUID(c)
+	if err != nil {
+		return err
+	}
+	return checkUID(uid, uint32(os.Getuid()))
+}
 
 // checkUID is the verdict: the peer must be the user who runs the daemon.
 func checkUID(peer, self uint32) error {

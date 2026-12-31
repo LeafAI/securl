@@ -94,8 +94,9 @@ func newCloser(s *Server, c *core, unlock, seal flow.CodeSource) *closer {
 			s.audit.Record(audit.Event{Event: "tunnel", Site: "session_close", Tunnel: provider, Attempts: attempts})
 		},
 		OnRound: func(f *flow.Flow, mode string, round int) {
-			s.audit.Record(audit.Event{Event: "session_close_round", Round: round, Delivery: s.delivery()})
+			s.audit.Record(audit.Event{Event: "session_close_round", Round: round, Delivery: s.delivery(f)})
 		},
+		Approver: s.phones, OnPhone: s.onPhone, Direct: s.direct(),
 		Purpose: &flow.Purpose{
 			Title:   "Close saved sessions",
 			Heading: "Close saved sessions",
@@ -275,7 +276,7 @@ func (cl *closer) request(sc closeScope, reason string) (*closeReq, *ToolError) 
 	}
 	r.flow = f
 	cl.reqs[f.ID] = r
-	cl.s.audit.Record(audit.Event{Event: "session_close_requested", Reason: reason, Keys: r.keys, Count: len(r.keys), Delivery: cl.s.delivery()})
+	cl.s.audit.Record(audit.Event{Event: "session_close_requested", Reason: reason, Keys: r.keys, Count: len(r.keys), Delivery: cl.s.delivery(r.flow)})
 	return r, nil
 }
 
@@ -514,9 +515,9 @@ func closeDetail(keys []string) string {
 	return d
 }
 
-func closePending(r *closeReq, sn flow.Snapshot) LogoutOutput {
+func (s *Server) closePending(r *closeReq, sn flow.Snapshot) LogoutOutput {
 	return LogoutOutput{Status: "pending", LoginID: r.flow.ID, WaitingFor: "confirmation", ExpiresAt: fmtTime(sn.ExpiresAt),
-		NextTool: toolSessionClose, LinkHandover: handover(sn, "the page", r.flow.Origin())}
+		NextTool: toolSessionClose, LinkHandover: s.handover(r.flow, sn, "the page")}
 }
 
 func (s *Server) awaitClose(ctx context.Context, mreq *mcp.CallToolRequest, r *closeReq, max time.Duration) (any, *ToolError) {
@@ -536,7 +537,7 @@ func (s *Server) awaitClose(ctx context.Context, mreq *mcp.CallToolRequest, r *c
 		select {
 		case <-fresh:
 			if sn, ok := f.ClaimLink(); ok {
-				return closePending(r, sn), nil
+				return s.closePending(r, sn), nil
 			}
 		case <-f.Done():
 			if err := f.Result().Err; err != nil {
@@ -549,9 +550,9 @@ func (s *Server) awaitClose(ctx context.Context, mreq *mcp.CallToolRequest, r *c
 			}
 			return LogoutOutput{Status: "closed", Removed: r.removed, NotRevoked: shownAll(r.notRevoked)}, nil
 		case <-timer.C:
-			return closePending(r, f.Snapshot()), nil
+			return s.closePending(r, f.Snapshot()), nil
 		case <-tick.C:
-			s.progress(ctx, mreq, &n, "waiting for the person to confirm closing the sessions (protected link sent)")
+			s.progress(ctx, mreq, &n, "waiting for the person to confirm closing the sessions ("+s.whereAsked(f)+")")
 		case <-ctx.Done():
 			return nil, stopped(ctx, toolSessionClose+" again with close_id "+r.flow.ID)
 		}

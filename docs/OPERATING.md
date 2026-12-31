@@ -154,6 +154,9 @@ The login API runs on 127.0.0.1 and is exposed through `ssh -R`. Order and extra
   allows them.)
 * Every login shows a **key code** on the page and in the bot message. The human must compare them before
   Submit is enabled.
+* With a paired phone (`securl approver pair`, see `APPROVER.md`) the page only opens the app and asks for nothing. That needs page
+  version 7: publish it together with the binary. An older page refuses the link.
+* The `approver` settings let paired phones connect through this computer's SSH server; securl opens no port. `securl approver activate` sets it up. Take its line out of `authorized_keys` to close the way: see *Connected, without links* in `APPROVER.md`.
 
 ## 4a. From the command line
 
@@ -175,6 +178,7 @@ you leave open, under `tmux`, or from your login items: it needs no terminal of 
 
 ```
 securl daemon                       # starts locked; logs to standard error
+securl daemon -app                  # the same, answered in the phone app: sets that up the first time (APPROVER.md)
 securl daemon status                # running or not, and whether its vault is open
 securl unlock                       # open its vault now: you are sent a link; with no tunnel, type it here
 securl session open --url ...       # or: the first command that needs the vault asks you, by link, to unlock it

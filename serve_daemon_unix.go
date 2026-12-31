@@ -62,6 +62,7 @@ func (s *socketServer) serve(ctx context.Context, srv *mcp.Server, app *mcpserve
 		defer close(s.done)
 		sshDone := serveSSH(ctx, s.cfg, app, log.Printf)
 		defer sshDone()
+		defer servePhones(ctx, app)()
 		daemon.Serve(ctx, s.l, srv, daemon.Options{Log: log.Printf, Unlock: typedUnlock(app)})
 	}()
 }

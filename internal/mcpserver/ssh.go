@@ -64,8 +64,9 @@ func newSSHApprover(s *Server, c *core, unlock, seal flow.CodeSource) *sshApprov
 			s.audit.Record(audit.Event{Event: "tunnel", Site: "ssh_sign", Tunnel: provider, Attempts: attempts})
 		},
 		OnRound: func(f *flow.Flow, mode string, round int) {
-			s.audit.Record(audit.Event{Event: "ssh_approval_round", Round: round, Delivery: s.delivery()})
+			s.audit.Record(audit.Event{Event: "ssh_approval_round", Round: round, Delivery: s.delivery(f)})
 		},
+		Approver: s.phones, OnPhone: s.onPhone, Direct: s.direct(),
 		Purpose: &flow.Purpose{
 			Title:   "SSH signature",
 			Heading: "Approve an SSH signature",
@@ -144,7 +145,7 @@ func sshBase(k sshkeys.Key) *url.URL {
 // askSSH asks a person whether the key may sign, and records the approval when the policy lets one last.
 func (s *Server) askSSH(ctx context.Context, c *core, k sshkeys.Key, what string, from sshagent.Caller) error {
 	// A link handed to an agent is not evidence that a person agreed, and a program waiting at a socket has nobody to hand it to.
-	if s.linkViaAgent() {
+	if s.linkViaAgent() && !c.ssh.mgr.Direct() {
 		return errors.New("approving an SSH signature needs a link bot (DingTalk or Zulip)")
 	}
 	shown := s.shownPeriod(approval.SSH)

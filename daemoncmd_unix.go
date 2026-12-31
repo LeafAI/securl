@@ -40,6 +40,7 @@ func runDaemon(args []string) int {
 	fs := flag.NewFlagSet("daemon", flag.ContinueOnError)
 	cfgPath := fs.String("config", config.DefaultPath(), "config file")
 	logSpec := fs.String("log", "", `where to write the log instead of standard error: an absolute path, or "default" for Library/Logs/securl-daemon.log in the home of the user who runs it (what the login agent uses: launchd gives a job no terminal)`)
+	inApp := fs.Bool("app", false, "answer in the Securl Approver app: when no phone is paired yet, set that up and show the code first (needs a terminal)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -60,6 +61,17 @@ func runDaemon(args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	sock := climode.SocketPath(climode.Env{Config: cfg})
+	typed := ""
+	if *inApp {
+		if _, _, err := climode.DaemonState(ctx, climode.Env{Config: cfg, Err: io.Discard}); err == nil {
+			fmt.Fprintln(os.Stderr, "securl daemon: one is running already. Stop it first, or run: securl approver activate")
+			return 3
+		}
+		if cfg, typed, err = startInApp(ctx, cfg, *cfgPath); err != nil {
+			fmt.Fprintf(os.Stderr, "securl daemon: %v\n", err)
+			return 3
+		}
+	}
 	l, err := daemon.Listen(sock)
 	if err != nil {
 		fmt.Fprintf(logOut, "securl: %v\n", err)
@@ -72,14 +84,29 @@ func runDaemon(args []string) int {
 		fmt.Fprintf(logOut, "securl daemon: setup: %v\n", err)
 		return 3
 	}
+	if typed != "" {
+		if err := app.UnlockTyped(typed); err != nil {
+			logf("the vault stays locked: %v", err)
+		}
+	}
 	logf("listening on %s (the vault is %s)", sock, app.VaultState())
 	sshDone := serveSSH(ctx, cfg, app, logf)
+	phones := servePhones(ctx, app)
 	daemon.Serve(ctx, l, srv, daemon.Options{Log: logf, Unlock: typedUnlock(app)})
 	sshDone()
+	phones()
 	app.Lock() // the passphrase is not kept past the daemon
 	app.Close()
 	logf("stopped")
 	return 0
+}
+
+// servePhones takes the connections of paired phones beside the socket. It returns a function that ends that.
+func servePhones(ctx context.Context, app *mcpserver.Server) (stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { defer close(done); app.ServePhones(ctx) }()
+	return func() { cancel(); <-done }
 }
 
 // typedUnlock opens the vault with a passphrase from a terminal.

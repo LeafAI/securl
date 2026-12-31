@@ -102,6 +102,13 @@ type Round struct {
 	// identity provider that the owner configured). Both are inside the encrypted part of the link.
 	Authorize string
 	IDPHost   string
+
+	// AppOnly makes a link that only the paired app answers (package approver): the page opens the app and shows no form.
+	AppOnly bool
+	// Extra are parameters for the app. Their names start with "a" and have two letters; the page ignores them.
+	Extra url.Values
+	// About is what the app shows of the request. It is in the encrypted part when the link has one, and beside Extra otherwise.
+	About map[string]string
 }
 
 // MaxSiteLen is how much of the site name the page keeps. The seal binds the site name, so the server must bind
@@ -121,6 +128,10 @@ func BoundSite(site string) string {
 // the two sides can never silently fall back to the previous, single-layer protocol.
 const LinkVersion = "2"
 
+// LinkVersionApp is the version of a link that only the paired app answers. It differs so that a hosted page that is older than
+// this binary refuses the link, instead of asking for a password that would then not be accepted.
+const LinkVersionApp = "3"
+
 // Link returns the URL (page base + fragment) the human clicks. It panics if the link was asked to be encrypted and
 // cannot be: a link must never silently lose that protection. Callers that can report an error use LinkChecked.
 func Link(pageURL string, r Round) string {
@@ -139,7 +150,13 @@ func LinkChecked(pageURL string, r Round) (string, error) {
 	}
 	enc := base64.RawURLEncoding
 	v := url.Values{}
+	for k, x := range r.Extra {
+		v[k] = x
+	}
 	v.Set("v", LinkVersion)
+	if r.AppOnly {
+		v.Set("v", LinkVersionApp)
+	}
 	v.Set("mode", r.Mode)
 	v.Set("round", fmt.Sprint(r.N))
 	v.Set("k", enc.EncodeToString(r.PublicKey))
@@ -153,7 +170,7 @@ func LinkChecked(pageURL string, r Round) (string, error) {
 	}
 	if r.encrypted() {
 		blob, err := seal.SealLink(r.LinkCodes, seal.LinkContext{Fingerprint: r.Fingerprint, Mode: r.Mode, Round: r.N},
-			seal.LinkParams{Site: BoundSite(r.Site), API: r.APIBase, Password: r.Password, Authorize: r.Authorize, IDPHost: r.IDPHost})
+			seal.LinkParams{Site: BoundSite(r.Site), API: r.APIBase, Password: r.Password, Authorize: r.Authorize, IDPHost: r.IDPHost, About: r.About})
 		if err != nil {
 			return "", fmt.Errorf("encrypting the link parameters: %w", err)
 		}
@@ -163,6 +180,9 @@ func LinkChecked(pageURL string, r Round) (string, error) {
 		v.Set("e", blob)
 		v.Set("c", fmt.Sprint(r.LinkDigits))
 	} else {
+		for k, x := range r.About {
+			v.Set(k, x)
+		}
 		v.Set("site", BoundSite(r.Site))
 		v.Set("u", r.APIBase)
 		v.Set("s", enc.EncodeToString(r.Password))
