@@ -936,3 +936,8 @@ the human inside the login step) and optional RSA password encryption.
 - other versions than the ones in the table: GitLab 16.8, Kibana 8.x, Nightingale versions other than v7 and the newer
   Archery REST generation were checked against their source (and fake servers) only; the versions in the table are the ones
   that were run.
+
+## Licence
+
+securl is under the [MIT licence](LICENSE). The third-party code it includes keeps its own licences: see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

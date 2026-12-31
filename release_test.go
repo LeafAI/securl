@@ -398,7 +398,7 @@ func TestReleaseScriptProducesVerifiableFiles(t *testing.T) {
 		if !strings.Contains(string(out), "securl "+nightlyVersion+" ") {
 			t.Errorf("`securl version` = %q, want it to say %s", strings.TrimSpace(string(out)), nightlyVersion)
 		}
-		for _, f := range []string{"README.md", "THIRD_PARTY_NOTICES.md"} {
+		for _, f := range []string{"LICENSE", "README.md", "THIRD_PARTY_NOTICES.md"} {
 			if _, err := os.Stat(filepath.Join(unpack, own, f)); err != nil {
 				t.Errorf("the archive lacks %s: a user needs the licences of what is inside", f)
 			}

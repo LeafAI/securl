@@ -60,8 +60,7 @@ for target in "${targets[@]}"; do
   CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -buildvcs=false \
     -ldflags "-s -w -X ${module}/internal/mcpserver.Version=${version}" \
     -o "$stage/$name/$bin" .
-  cp LICENSE "$stage/$name/" 2>/dev/null || true
-  cp README.md THIRD_PARTY_NOTICES.md "$stage/$name/"
+  cp LICENSE README.md THIRD_PARTY_NOTICES.md "$stage/$name/"
 
   if [ "$os" = "windows" ]; then
     (cd "$stage" && zip -q -r "$dir/$name.zip" "$name")

@@ -36,7 +36,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" go build -trimpath -buildvcs=false \
 install -m 0644 packaging/securl.service "$payload/usr/lib/systemd/user/securl.service"
 ln -s ../securl.service "$payload/usr/lib/systemd/user/default.target.wants/securl.service"
 install -m 0755 packaging/user-service.sh "$payload/usr/libexec/securl/user-service"
-install -m 0644 README.md THIRD_PARTY_NOTICES.md "$payload/usr/share/doc/securl/"
+install -m 0644 LICENSE README.md THIRD_PARTY_NOTICES.md "$payload/usr/share/doc/securl/"
 rpmbuild -bb --target "$rpmarch" \
   --define "_topdir $stage/rpmbuild" \
   --define "_securl_version $version" --define "_securl_release $release" \
