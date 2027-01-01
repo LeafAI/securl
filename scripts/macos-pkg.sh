@@ -21,7 +21,7 @@
 # is not an account); root's own session is never used, because a daemon there would run as root. The plist names no user and no path
 # under anybody's home. If there is no one at the console, the agent is still put in place and each user gets a daemon at their next
 # login; if that fails, the package is still installed (the script exits 0) and says why and what to run by hand. The daemon starts
-# locked: opening its vault is `securl unlock`, by a link, and the passphrase is never typed into the Installer.
+# locked: opening its vault is `securl unlock`, in a terminal, and the passphrase is never typed into the Installer.
 #
 # --test-hooks builds a variant whose script also reads SECURL_TEST_* variables: a file to take the console's owner from instead of
 # /dev/console, a name to use when there is no such file to make (no owner, root, the login window), and a program to run in place of
@@ -132,7 +132,7 @@ finish() {
   say "First time:"
   say "  securl vault init      make the vault that holds every secret (once; you choose the passphrase)"
   say "  securl config init     the DingTalk robot and the safety settings"
-  say "  securl unlock          the daemon starts locked: you are sent a link and type the passphrase on its page"
+  say "  securl unlock          the daemon starts locked: type the passphrase here, in the terminal"
   say "Check:   securl daemon status        Stop and remove:   sudo securl daemon uninstall"
   exit 0
 }

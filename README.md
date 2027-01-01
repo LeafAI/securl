@@ -119,6 +119,8 @@ The package installs `/usr/local/bin/securl` and sets up the per-user launch age
 the daemon locked. Locally built packages are unsigned; macOS may require explicit approval in System Settings
 before opening them.
 
+`make app-macos` and `make app-apk` build the [Securl Approver app](flutter/README.md) for macOS and Android instead.
+
 ## SSH keys
 
 securl can hold SSH keys and sign with them, so that no private key has to lie on disk. Keys are Ed25519, or

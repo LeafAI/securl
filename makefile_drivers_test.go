@@ -214,3 +214,14 @@ func TestAnEnvironmentValueWithMakeSyntaxIsNeverRunByMake(t *testing.T) {
 		t.Error("make ran a command that came in through SECURL_DRIVERS")
 	}
 }
+
+// The app holds no login driver, so asking for some must not change how it is built.
+func TestTheAppIsBuiltByItsScriptWithOrWithoutDrivers(t *testing.T) {
+	for target, want := range map[string]string{"app-macos": `bash scripts/app.sh macos "out"`, "app-apk": `bash scripts/app.sh android "out"`} {
+		for _, drivers := range []string{"", goodDriver} {
+			if out := strings.TrimSpace(makeN(t, nil, target, "DIST=out", "DRIVERS="+drivers)); out != want {
+				t.Errorf("%s with drivers %q: want %q, got %q", target, drivers, want, out)
+			}
+		}
+	}
+}
