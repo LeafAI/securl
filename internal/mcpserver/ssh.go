@@ -22,7 +22,6 @@ import (
 	"github.com/LeafAI/securl/internal/site"
 	"github.com/LeafAI/securl/internal/sshagent"
 	"github.com/LeafAI/securl/internal/sshkeys"
-	"github.com/LeafAI/securl/internal/vault"
 )
 
 const (
@@ -189,27 +188,6 @@ func orUnknown(s string) string {
 	return s
 }
 
-// Identities are the public keys the SSH agent offers: none while the vault is not open.
-func (s *Server) Identities() []sshagent.Identity {
-	if s.vault.State() != vault.Unlocked {
-		return nil
-	}
-	keys, err := sshkeys.List(s.vault)
-	if err != nil {
-		s.log("ssh agent: the keys cannot be read: %v", err)
-		return nil
-	}
-	out := make([]sshagent.Identity, 0, len(keys))
-	for _, k := range keys {
-		comment := k.Comment
-		if comment == "" {
-			comment = k.Name
-		}
-		out = append(out, sshagent.Identity{Public: k.Public, Comment: comment})
-	}
-	return out
-}
-
 // strictest is the name of the key with this public part whose policy asks the most: the same key saved twice must not be
 // reachable under the looser of the two.
 func strictest(keys []sshkeys.Key, blob []byte) string {
@@ -227,6 +205,7 @@ func strictest(keys []sshkeys.Key, blob []byte) string {
 func (s *Server) Sign(ctx context.Context, blob, data []byte, from sshagent.Caller) (*ssh.Signature, error) {
 	c, terr := s.gate()
 	if terr != nil {
+		s.log("ssh agent: nothing was signed for %s (process %d): %s; run `securl unlock`", orUnknown(from.Program), from.PID, terr.Code)
 		return nil, fmt.Errorf("%w: %s", errSSHRefused, terr.Code)
 	}
 	keys, err := sshkeys.List(s.vault)

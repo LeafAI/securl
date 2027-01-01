@@ -126,6 +126,7 @@ func (s *Server) openCore() error {
 	c.tracker.Poll = s.cfg.Archery.PollInterval
 	s.core = c
 	s.opened = true
+	s.Identities() // keeps the public keys for when the vault is locked
 	s.watchIdle()
 	return nil
 }

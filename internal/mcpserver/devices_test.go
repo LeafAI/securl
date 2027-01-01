@@ -335,7 +335,7 @@ func TestAnSSHSignatureIsApprovedInTheApp(t *testing.T) {
 	if _, err := sshkeys.Generate(e.v, "work", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	ids := e.s.Identities()
+	ids, _ := e.s.Identities()
 	done := make(chan error, 1)
 	go func() {
 		_, err := e.s.Sign(context.Background(), ids[0].Public.Marshal(), []byte("data"), sshagent.Caller{})
