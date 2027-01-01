@@ -40,6 +40,8 @@ func TestPairReadAndAnswer(t *testing.T) {
 	ch, _ := devicechannel.Open(reg.Channel, devicechannel.Computer, hc)
 	offer := device.Offer{Computer: c.Public(), Host: "laptop", Secret: make([]byte, 32), Expires: time.Now().Add(time.Minute).Unix(), Channel: reg.Channel}
 	rand.Read(offer.Secret)
+	peer, _ := device.NewComputer(devicehub.New().Seed)
+	offer.Peers = []device.Peer{{Computer: peer.Public(), Host: "server"}}
 
 	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	spki, _ := x509.MarshalPKIXPublicKey(&k.PublicKey)
@@ -62,11 +64,11 @@ func TestPairReadAndAnswer(t *testing.T) {
 	}
 	ch.Send(context.Background(), j.Welcome)
 	out := call(t, app, map[string]any{"method": "paired", "handle": held.Handle})
-	if out.Digits != j.Digits || out.Pairing == nil {
+	if out.Digits != j.Digits || len(out.Pairings) != 2 || out.Pairings[1].Host != "server" {
 		t.Fatalf("%+v, want %s", out, j.Digits)
 	}
 	reg = reg.With(j.Device)
-	pairing := out.Pairing
+	pairing := out.Pairings[0]
 
 	wake, _ := c.SealTo(j.Device, "idle", []byte("one-time key"))
 	ask := func(ttl time.Duration) chan error {

@@ -188,7 +188,7 @@ class Approver extends ChangeNotifier {
     while (!p.stopped && DateTime.now().isBefore(end)) {
       final out = await core.call('paired', {'handle': p.handle});
       if (out['digits'] != null) {
-        p.computer = Computer(out['pairing'] as Json, p.alias);
+        p.computers = [for (final c in out['pairings'] as List) Computer(c as Json, p.alias)];
         return out['digits'] as String;
       }
       await Future<void>.delayed(const Duration(seconds: 1));
@@ -197,8 +197,12 @@ class Approver extends ChangeNotifier {
   }
 
   Future<void> keep(Pairing p) async {
-    computers = [...computers, p.computer!];
+    // A computer that is paired again replaces what was there.
+    final ids = {for (final c in p.computers) c.id};
+    final old = [for (final c in computers) if (ids.contains(c.id)) c];
+    computers = [for (final c in computers) if (!ids.contains(c.id)) c, ...p.computers];
     await core.save(jsonEncode(computers));
+    await _dropKeys(old);
     resume();
     notifyListeners();
   }
@@ -216,8 +220,15 @@ class Approver extends ChangeNotifier {
     } else {
       await core.save(jsonEncode(computers));
     }
-    await core.deleteKey(c.alias);
+    await _dropKeys([c]);
     notifyListeners();
+  }
+
+  /// Computers that were paired with one code share a key, which goes with the last of them.
+  Future<void> _dropKeys(List<Computer> gone) async {
+    for (final a in {for (final c in gone) c.alias}) {
+      if (!computers.any((c) => c.alias == a)) await core.deleteKey(a);
+    }
   }
 
   @override
@@ -230,7 +241,7 @@ class Approver extends ChangeNotifier {
 class Pairing {
   Pairing(this.alias, this.handle);
   final String alias, handle;
-  Computer? computer;
+  List<Computer> computers = [];
   bool stopped = false;
 }
 

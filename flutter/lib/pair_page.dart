@@ -78,6 +78,8 @@ class _PairPageState extends State<PairPage> {
           const SizedBox(height: 24),
           Text('${d.substring(0, 3)} ${d.substring(3)}', key: const Key('digits'), style: text.displayMedium, textAlign: TextAlign.center),
           const SizedBox(height: 24),
+          Text('This pairs: ${[for (final c in _pairing!.computers) c.host].join(', ')}'),
+          const SizedBox(height: 16),
           const Text('If they are the same, answer "y" in the terminal, then continue here. If they differ, somebody else used the code: cancel on both.'),
           const SizedBox(height: 24),
           FilledButton(key: const Key('same'), onPressed: _busy ? null : _done, child: const Text('They are the same')),
