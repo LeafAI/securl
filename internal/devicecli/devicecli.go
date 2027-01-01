@@ -3,7 +3,6 @@ package devicecli
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"flag"
 	"fmt"
@@ -16,7 +15,6 @@ import (
 
 	"github.com/LeafAI/securl/internal/config"
 	"github.com/LeafAI/securl/internal/device"
-	"github.com/LeafAI/securl/internal/devicechannel"
 	"github.com/LeafAI/securl/internal/devicehub"
 	"github.com/LeafAI/securl/internal/notify"
 	"github.com/LeafAI/securl/internal/vault"
@@ -177,58 +175,26 @@ func channelOf(place string) string {
 }
 
 func pair(ctx context.Context, e *Env, reg *devicehub.Registry, forApp device.Channel, text bool) (device.Device, error) {
-	var none device.Device
-	c, err := device.NewComputer(reg.Seed)
+	p := devicehub.Pairing{Registry: reg, ForApp: forApp, Host: e.Host, HTTP: e.HTTP, Every: e.Every,
+		Show: func(o device.Offer) error {
+			picture, err := drawQR(o.Code())
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(e.Err, "%s\nScan this with the Securl Approver app within %.0f minutes. It holds the key of the app's bot: let nobody photograph it.\n", picture, device.OfferTTL.Minutes())
+			if text {
+				fmt.Fprintf(e.Err, "\nOr paste this into the app:\n%s\n", o.Code())
+			}
+			return nil
+		},
+		Trouble: func(err error) { fmt.Fprintf(e.Err, "securl device: %v; trying again\n", explain(err)) }}
+	_, j, err := p.Run(ctx)
 	if err != nil {
-		return none, err
-	}
-	ch, err := devicechannel.Open(reg.Channel, devicechannel.Computer, e.HTTP)
-	if err != nil {
-		return none, err
-	}
-	old, err := ch.Read(ctx, 0)
-	if err != nil {
-		return none, explain(err)
-	}
-	var after int64
-	if len(old) > 0 {
-		after = old[len(old)-1].ID
-	}
-	o := device.Offer{Computer: c.Public(), Host: e.Host, Secret: make([]byte, 32), Expires: time.Now().Add(device.OfferTTL).Unix(), Channel: forApp}
-	rand.Read(o.Secret)
-	picture, err := drawQR(o.Code())
-	if err != nil {
-		return none, err
-	}
-	fmt.Fprintf(e.Err, "%s\nScan this with the Securl Approver app within %.0f minutes. It holds the key of the app's bot: let nobody photograph it.\n", picture, device.OfferTTL.Minutes())
-	if text {
-		fmt.Fprintf(e.Err, "\nOr paste this into the app:\n%s\n", o.Code())
-	}
-	ctx, cancel := context.WithTimeout(ctx, device.OfferTTL)
-	defer cancel()
-	var j device.Joined
-	devicechannel.Follow(ctx, ch, after, e.Every, func(m devicechannel.Message) bool {
-		got, err := c.Join(o, m.Text, time.Now())
-		if err != nil {
-			return false
-		}
-		j = got
-		ch.Remove(ctx, m.ID)
-		return true
-	}, func(err error) {
-		if err != nil {
-			fmt.Fprintf(e.Err, "securl device: %v; trying again\n", explain(err))
-		}
-	})
-	if j.Digits == "" {
-		return none, errors.New("no device answered; nothing was registered")
-	}
-	if _, err := ch.Send(ctx, j.Welcome); err != nil {
-		return none, explain(err)
+		return device.Device{}, explain(err)
 	}
 	fmt.Fprintf(e.Err, "\nThe device %q answered. The app must show these digits:\n\n    %s %s\n\n", j.Device.Name, j.Digits[:3], j.Digits[3:])
 	if e.Confirm == nil || !e.Confirm("Does it show exactly these? [y/N] ") {
-		return none, errors.New("not confirmed; nothing was registered. If the digits were different, somebody else used the code: make a new key for the bot")
+		return device.Device{}, errors.New("not confirmed; nothing was registered. If the digits were different, somebody else used the code: make a new key for the bot")
 	}
 	return j.Device, nil
 }

@@ -25,6 +25,7 @@ var (
 	ErrChannel     = errors.New("the bot cannot use that channel (it does not exist, or the bot is not subscribed to it)")
 	ErrTooLong     = errors.New("the message is too long for this Zulip")
 	ErrRefused     = errors.New("zulip refused the request")
+	ErrDenied      = errors.New("the Zulip organization does not allow this account to do that")
 )
 
 // RateLimitedError is Zulip asking the client to slow down.
@@ -182,7 +183,9 @@ func (c *Client) request(ctx context.Context, method, address string, body io.Re
 	if err != nil {
 		return nil, errors.New("zulip: the request could not be made")
 	}
-	req.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(c.email+":"+c.key)))
+	if c.email != "" {
+		req.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(c.email+":"+c.key)))
+	}
 	req.Header.Set("Accept", "application/json")
 	if kind != "" {
 		req.Header.Set("Content-Type", kind)
@@ -225,6 +228,8 @@ func classify(status int, r reply) error {
 		return &RateLimitedError{RetryAfter: wait}
 	case status == http.StatusUnauthorized || r.Code == "UNAUTHORIZED" || strings.Contains(msg, "invalid api key"):
 		return ErrBadKey
+	case strings.Contains(msg, "insufficient permission") || strings.Contains(msg, "must be an organization administrator"):
+		return ErrDenied
 	case strings.Contains(msg, "message length") || strings.Contains(msg, "too long") || strings.Contains(msg, "exceed"):
 		return ErrTooLong
 	case strings.Contains(msg, "channel") || strings.Contains(msg, "stream"):
