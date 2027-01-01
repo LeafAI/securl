@@ -50,6 +50,7 @@ type Offer struct {
 	Secret   []byte            `json:"x"`
 	Expires  int64             `json:"u"`
 	Channel  Channel           `json:"n"`
+	Peers    []Peer            `json:"p,omitempty"` // other computers that the same code pairs (see group.go)
 }
 
 // Code is the text of the QR code.
@@ -65,6 +66,9 @@ func ParseOffer(code string, now time.Time) (Offer, error) {
 	var o Offer
 	if !ok || err != nil || json.Unmarshal(b, &o) != nil || len(o.Computer) != ed25519.PublicKeySize || len(o.Secret) != 32 {
 		return Offer{}, errors.New("this is not a pairing code of securl")
+	}
+	if err := o.checkPeers(); err != nil {
+		return Offer{}, err
 	}
 	if now.Unix() >= o.Expires {
 		return Offer{}, errors.New("the pairing code has expired: make a new one")
@@ -123,7 +127,7 @@ type hello struct {
 }
 
 func helloDigest(o Offer, x hello) [32]byte {
-	return sha256.Sum256(bind([]byte(kindHello), o.Computer, []byte(o.id()), []byte(x.Name), x.Sign, x.Box))
+	return sha256.Sum256(bind([]byte(kindHello), o.Computer, o.peers(), []byte(o.id()), []byte(x.Name), x.Sign, x.Box))
 }
 
 // Hello is the device's message with its keys.
@@ -213,7 +217,7 @@ func (o Offer) Digits(deviceID, text string) (string, error) {
 
 func digits(o Offer, deviceID string, number []byte) string {
 	m := hmac.New(sha256.New, number)
-	m.Write(bind([]byte("digits"), o.Secret, o.Computer, []byte(deviceID)))
+	m.Write(bind([]byte("digits"), o.Secret, o.Computer, o.peers(), []byte(deviceID)))
 	return fmt.Sprintf("%06d", binary.BigEndian.Uint64(m.Sum(nil))%1_000_000)
 }
 

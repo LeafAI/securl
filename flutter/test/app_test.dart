@@ -50,7 +50,7 @@ class FakeCore extends SecurlCore {
       case 'pair':
         return {'handle': '2', 'digest': base64Encode(Uint8List(32))};
       case 'paired':
-        return {'digits': '123456', 'pairing': {'host': 'laptop', 'computer': 'QQ=='}};
+        return {'digits': '123456', 'pairings': [{'host': 'laptop', 'computer': 'QQ=='}, {'host': 'server', 'computer': 'Qg=='}]};
     }
     return {};
   }
@@ -101,6 +101,14 @@ void main() {
     await t.pumpAndSettle();
     expect(core.stored, contains('laptop'));
     expect(find.text('laptop'), findsOneWidget);
+    expect(find.text('server'), findsOneWidget);
+    for (final left in [1, 0]) {
+      await t.tap(find.byTooltip('Forget').first);
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('confirm')));
+      await t.pumpAndSettle();
+      expect(core.keys.length, left, reason: 'the two computers share a key');
+    }
   });
 
   screens('a pairing that is cancelled leaves no key', (t) async {

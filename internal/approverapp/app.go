@@ -46,7 +46,8 @@ type output struct {
 	Host     string           `json:"host,omitempty"`
 	Site     string           `json:"site,omitempty"`
 	Digits   string           `json:"digits,omitempty"`
-	Pairing  *Pairing         `json:"pairing,omitempty"`
+	Pairings []*Pairing       `json:"pairings,omitempty"` // one for each computer of the code
+	Peers    []string         `json:"peers,omitempty"`
 	Requests []device.Request `json:"requests,omitempty"`
 	Done     []string         `json:"done,omitempty"`
 	Last     int64            `json:"last,omitempty"`
@@ -101,7 +102,11 @@ func (a *App) run(x input) (output, error) {
 	switch x.Method {
 	case "offer":
 		o, err := device.ParseOffer(x.Code, a.now())
-		return output{Host: o.Host, Site: o.Channel.Site}, err
+		out := output{Host: o.Host, Site: o.Channel.Site}
+		for _, p := range o.Peers {
+			out.Peers = append(out.Peers, p.Host)
+		}
+		return out, err
 	case "pair":
 		return a.pair(x)
 	case "paired":
@@ -191,7 +196,13 @@ func (a *App) paired(ctx context.Context, x input) (output, error) {
 	}
 	for _, m := range msgs {
 		if d, err := w.offer.Digits(w.id, m.Text); err == nil {
-			return output{Digits: d, Pairing: w.pair, Last: m.ID}, nil
+			all := []*Pairing{w.pair}
+			for _, p := range w.offer.Peers {
+				next := *w.pair
+				next.Computer, next.Host = p.Computer, p.Host
+				all = append(all, &next)
+			}
+			return output{Digits: d, Pairings: all, Last: m.ID}, nil
 		}
 	}
 	return output{}, nil
