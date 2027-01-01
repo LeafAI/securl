@@ -14,6 +14,7 @@
 //	securl page [dir]            write the static login page (to open locally instead of GitHub Pages)
 //	securl doctor [-tunnel] [-send]  check the setup, try the tunnel providers, send a test message
 //	securl config <command>      guided, validated editing of the config file (init, site add, set, show, ...)
+//	securl setup                 set this machine up: Zulip, the vault, the daemon and your phone
 //	securl device <command>      register the approver app on a phone or computer (add), list and remove devices
 //	securl vault <command>       make the vault that holds every secret (init), look at it (status), change its passphrase (passwd)
 package main
@@ -71,6 +72,10 @@ func main() {
 
 	if len(os.Args) > 1 && os.Args[1] == "config" {
 		os.Exit(runConfig(os.Args[2:]))
+	}
+
+	if len(os.Args) > 1 && os.Args[1] == "setup" {
+		os.Exit(runSetup(os.Args[2:]))
 	}
 
 	if len(os.Args) > 1 && os.Args[1] == "device" {

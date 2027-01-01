@@ -177,7 +177,7 @@ func channelOf(place string) string {
 func pair(ctx context.Context, e *Env, reg *devicehub.Registry, forApp device.Channel, text bool) (device.Device, error) {
 	p := devicehub.Pairing{Registry: reg, ForApp: forApp, Host: e.Host, HTTP: e.HTTP, Every: e.Every,
 		Show: func(o device.Offer) error {
-			picture, err := drawQR(o.Code())
+			picture, err := DrawQR(o.Code())
 			if err != nil {
 				return err
 			}
@@ -250,8 +250,8 @@ func remove(_ context.Context, args []string, e *Env) error {
 	return nil
 }
 
-// drawQR draws a code with two rows of modules in each line, dark on light whatever the colours of the terminal.
-func drawQR(text string) (string, error) {
+// DrawQR draws a code with two rows of modules in each line, dark on light whatever the colours of the terminal.
+func DrawQR(text string) (string, error) {
 	c, err := qr.Encode(text, qr.L)
 	if err != nil {
 		return "", fmt.Errorf("making the code: %w", err)

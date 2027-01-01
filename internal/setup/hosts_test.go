@@ -76,14 +76,14 @@ func TestProbeAndPlan(t *testing.T) {
 	if err != nil || tg.Arch != "arm64" || tg.OS != "linux" || tg.Linger {
 		t.Fatalf("%+v %v", tg, err)
 	}
-	p, err := tg.Plan()
+	p, err := tg.Plan("")
 	if err != nil || !strings.Contains(strings.Join(p, "\n"), "replace securl 1") || !strings.Contains(strings.Join(p, "\n"), "linger") {
 		t.Errorf("%v %v", p, err)
 	}
 	for name, s := range map[string]string{"a mac": "os=Darwin\narch=arm64\n", "a package": "os=Linux\narch=x86_64\nsystemd=yes\npackage=rpm\n",
 		"no systemd": "os=Linux\narch=x86_64\n", "a processor": "os=Linux\narch=riscv64\nsystemd=yes\n"} {
 		tg, _ := Probe(t.Context(), said(s), "server")
-		if _, err := tg.Plan(); err == nil {
+		if _, err := tg.Plan(""); err == nil {
 			t.Errorf("%s: planned", name)
 		}
 	}
@@ -93,5 +93,14 @@ func TestProbeAndPlan(t *testing.T) {
 	}
 	if _, err := Probe(t.Context(), func(context.Context, string, string, []byte) ([]byte, error) { return nil, ErrNeedsTerminal }, "x"); !errors.Is(err, ErrNeedsTerminal) {
 		t.Errorf("%v", err)
+	}
+}
+
+func TestAMachineWithAPackageIsUpdatedByAPackage(t *testing.T) {
+	tg := Target{Host: "server", OS: "linux", Arch: "amd64", Systemd: true, Package: "rpm"}
+	for file, ok := range map[string]bool{"": false, "x.deb": false, "x.exe": false, "/a/x.rpm": true} {
+		if p, err := tg.Plan(file); (err == nil) != ok {
+			t.Errorf("%q: %v %v", file, p, err)
+		}
 	}
 }
