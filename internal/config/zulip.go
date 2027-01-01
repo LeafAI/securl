@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/LeafAI/securl/internal/proxyurl"
 )
 
 // Zulip is one Zulip server an agent may send to and read from, as one bot, in the channels the owner has named. The bot's API key is a
@@ -211,6 +213,8 @@ type ZulipLinks struct {
 	Email      string `yaml:"email"`
 	UserID     int64  `yaml:"user_id"`
 	APIKeyFile string `yaml:"api_key_file,omitempty"`
+	// Proxy (http://host:port or socks5://host:port) reaches the site, for links, answers and devices.
+	Proxy string `yaml:"proxy,omitempty"`
 	// Answers, when set, brings what is typed on the page back through a channel instead of a tunnel.
 	Answers *ZulipAnswers `yaml:"answers,omitempty"`
 }
@@ -228,6 +232,9 @@ func (z ZulipLinks) Validate() error {
 	}
 	if z.UserID <= 0 {
 		return fmt.Errorf("zulip_links.user_id: give one positive numeric recipient ID")
+	}
+	if _, err := proxyurl.Parse(z.Proxy); err != nil {
+		return fmt.Errorf("zulip_links.proxy: %w", err)
 	}
 	if z.Answers != nil && (strings.TrimSpace(z.Answers.Channel) == "" || len(z.Answers.Channel) > 60) {
 		return fmt.Errorf("zulip_links.answers.channel: give the name of a private channel (at most 60 characters)")

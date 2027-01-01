@@ -52,8 +52,10 @@ void main() {
   testWidgets('from Zulip to the last machine', (t) async {
     final core = FakeSetup();
     await open(t, core);
+    await t.enterText(find.byKey(const Key('setup-proxy')), 'socks5://127.0.0.1:1080');
     await connect(t);
     expect(core.calls.first['site'], 'https://org.zulipchat.com');
+    expect(core.calls.first['proxy'], 'socks5://127.0.0.1:1080');
     expect(find.textContaining('securl-abc'), findsOneWidget);
 
     await t.tap(find.byKey(const Key('machine-server')));
@@ -65,6 +67,7 @@ void main() {
     await t.tap(find.text('Use another package...').last);
     await t.pumpAndSettle();
     expect(start().onPressed, isNotNull);
+    await t.enterText(find.byKey(const Key('machine-proxy-old')), '10.0.0.1:3128');
 
     final png = base64Encode(base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='));
     core.events = {'running': true, 'picture': png, 'events': [{'step': 'window'}, {'step': 'ready', 'host': 'server'}, {'step': 'code'}]};
@@ -72,7 +75,11 @@ void main() {
     await t.pump();
     await t.pump(const Duration(seconds: 1));
     expect(core.calls.firstWhere((c) => c['method'] == 'setup.start')['machines'],
-        [{'host': '', 'package': ''}, {'host': 'server', 'package': ''}, {'host': 'old', 'package': '/x/new.rpm'}]);
+        [
+      {'host': '', 'package': '', 'proxy': 'socks5://127.0.0.1:1080'},
+      {'host': 'server', 'package': '', 'proxy': ''},
+      {'host': 'old', 'package': '/x/new.rpm', 'proxy': 'http://10.0.0.1:3128'}
+    ]);
     expect(find.byKey(const Key('setup-code')), findsOneWidget);
     core.events = {'running': true, 'events': [{'step': 'digits', 'text': '123456'}]};
     await t.pump(const Duration(seconds: 1));

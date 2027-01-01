@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/LeafAI/securl/internal/proxyurl"
 	"rsc.io/qr"
 )
 
@@ -45,6 +46,7 @@ type appIn struct {
 	Package  string   `json:"package"`
 	Machines []Choice `json:"machines"`
 	After    int      `json:"after"`
+	Proxy    string   `json:"proxy"` // how the app itself reaches Zulip
 }
 
 type appOut struct {
@@ -87,14 +89,22 @@ func (a *App) call(x appIn) (appOut, error) {
 	defer cancel()
 	switch x.Method {
 	case "setup.connect":
-		s, err := Connect(ctx, x.Site, x.Email, x.Password, a.HTTP)
+		hc, err := a.client(x.Proxy)
+		if err != nil {
+			return appOut{}, err
+		}
+		s, err := Connect(ctx, x.Site, x.Email, x.Password, hc)
 		if err != nil {
 			return appOut{}, err
 		}
 		return a.keep(s), nil
 	case "setup.bot":
 		s := Settings{Site: strings.TrimRight(strings.TrimSpace(x.Site), "/"), Email: strings.TrimSpace(x.Email), Key: strings.TrimSpace(x.Key), UserID: x.UserID, Channel: strings.TrimSpace(x.Channel)}
-		if err := Check(ctx, s, a.HTTP); err != nil {
+		hc, err := a.client(x.Proxy)
+		if err != nil {
+			return appOut{}, err
+		}
+		if err := Check(ctx, s, hc); err != nil {
 			return appOut{}, err
 		}
 		return a.keep(s), nil
@@ -128,6 +138,17 @@ func (a *App) call(x appIn) (appOut, error) {
 	return appOut{}, fmt.Errorf("unknown method %q", x.Method)
 }
 
+func (a *App) client(proxy string) (*http.Client, error) {
+	if a.HTTP != nil {
+		return a.HTTP, nil
+	}
+	hc, err := proxyurl.Client(proxy)
+	if err != nil {
+		return nil, fmt.Errorf("proxy: %w", err)
+	}
+	return hc, nil
+}
+
 func (a *App) keep(s Settings) appOut {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -150,6 +171,13 @@ func (a *App) start(machines []Choice) error {
 			return fmt.Errorf("%s was chosen twice", m.Host)
 		}
 		seen[m.Host] = true
+		if _, err := proxyurl.Parse(m.Proxy); err != nil {
+			name := m.Host
+			if name == "" {
+				name = "this computer"
+			}
+			return fmt.Errorf("the proxy of %s: %w", name, err)
+		}
 		if i > 0 {
 			if err := ValidHost(m.Host); err != nil {
 				return err

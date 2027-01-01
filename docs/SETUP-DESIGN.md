@@ -24,6 +24,9 @@ The app is Securl with a "Set up" section. The macOS build needs to run without 
 **1. Channel.** "Do you have a Zulip organization?" If not, the browser opens `https://zulip.com/new/`, which has a captcha, and the app waits. Then the
 person signs in to the app once, with email and password. Signing in with Google or GitHub is not built.
 
+An optional proxy (http or socks5) is for a computer that cannot reach Zulip directly. It is used from the first request on. Every machine has a
+field of its own in step 3, and a machine that gets none keeps the one in its configuration. The phone has its own setting in the app.
+
 **2. Bot.** The app makes a bot and a private channel, adds the bot, and checks that the bot can write and read there. If the organization does
 not allow it, the app says exactly what to ask an administrator for, and accepts a bot made by hand.
 

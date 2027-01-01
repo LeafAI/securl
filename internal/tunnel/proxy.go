@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/LeafAI/securl/internal/proxyurl"
 )
 
 // ConnectCommand is the word by which this program is run as ssh's ProxyCommand.
@@ -27,21 +29,7 @@ const proxyVar = "SECURL_SSH_PROXY"
 const connectTimeout = 15 * time.Second
 
 // ParseProxy reads a tunnel.proxy setting; an empty one is no proxy. Its errors never repeat the address, which can hold a password.
-func ParseProxy(s string) (*url.URL, error) {
-	if s == "" {
-		return nil, nil
-	}
-	u, err := url.Parse(s)
-	switch {
-	case err != nil || u.Hostname() == "" || u.Port() == "":
-		return nil, errors.New("give an address like http://127.0.0.1:1080 or socks5://127.0.0.1:1080")
-	case u.Scheme != "http" && u.Scheme != "socks5":
-		return nil, errors.New("the scheme is http or socks5")
-	case u.Path != "" && u.Path != "/" || u.RawQuery != "" || u.Fragment != "":
-		return nil, errors.New("give the address only, with no path or query")
-	}
-	return u, nil
-}
+func ParseProxy(s string) (*url.URL, error) { return proxyurl.Parse(s) }
 
 // proxyCommand is the value of ssh's ProxyCommand. ssh puts an "exec" in front of it itself.
 func proxyCommand() (string, error) {

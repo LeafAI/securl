@@ -21,13 +21,17 @@ import (
 	"github.com/LeafAI/securl/internal/devicecli"
 	"github.com/LeafAI/securl/internal/hidden"
 	"github.com/LeafAI/securl/internal/notify"
+	"github.com/LeafAI/securl/internal/proxyurl"
 	"github.com/LeafAI/securl/internal/setup"
 )
 
-const setupUsage = `usage: securl setup
+const setupUsage = `usage: securl setup [--proxy <address>]
 
 Sets securl up on this machine: the Zulip bot and channel, the vault, the daemon and your phone. The Securl app on a desktop
-does the same for several machines at once. Everything secret is typed here, in this terminal.`
+does the same for several machines at once. Everything secret is typed here, in this terminal.
+
+--proxy is for a machine that reaches Zulip only through a proxy, for example http://127.0.0.1:1080 or socks5://127.0.0.1:1080. It is kept
+as zulip_links.proxy.`
 
 // setupHTTP is nil, except in the end-to-end test (setup_e2e.go).
 var setupHTTP *http.Client
@@ -70,8 +74,14 @@ func runSetup(args []string) int {
 		m.Host = o.Hostname
 	}
 	switch {
-	case len(rest) == 0:
-		err = setupHere(ctx, m, in)
+	case len(rest) == 0, len(rest) == 2 && rest[0] == "--proxy":
+		proxy := ""
+		if len(rest) == 2 {
+			proxy = rest[1]
+		} else if cfg.ZulipLinks != nil {
+			proxy = cfg.ZulipLinks.Proxy
+		}
+		err = setupHere(ctx, m, in, proxy)
 	case len(rest) == 3 && rest[0] == "join" && rest[1] == "--socket":
 		var c net.Conn
 		if c, err = (&net.Dialer{}).DialContext(ctx, "unix", rest[2]); err == nil {
@@ -117,7 +127,14 @@ func startAndUnlock(ctx context.Context, path, pass string) error {
 }
 
 // setupHere is the whole set-up of this machine in one terminal.
-func setupHere(ctx context.Context, m setup.Machine, in *bufio.Reader) error {
+func setupHere(ctx context.Context, m setup.Machine, in *bufio.Reader, proxy string) error {
+	hc := setupHTTP
+	if hc == nil {
+		var err error
+		if hc, err = proxyurl.Client(proxy); err != nil {
+			return fmt.Errorf("--proxy: %w", err)
+		}
+	}
 	ask := func(q string) string {
 		fmt.Print(q)
 		s, _ := in.ReadString('\n')
@@ -134,12 +151,12 @@ func setupHere(ctx context.Context, m setup.Machine, in *bufio.Reader) error {
 		if perr != nil {
 			return perr
 		}
-		s, err = setup.Connect(ctx, site, email, pass, setupHTTP)
+		s, err = setup.Connect(ctx, site, email, pass, hc)
 	} else {
 		s = setup.Settings{Site: strings.TrimRight(site, "/"), Email: ask("Email of the bot: "), Channel: ask("Name of the private channel: ")}
 		fmt.Sscan(ask("Your own numeric user ID: "), &s.UserID)
 		if s.Key, err = m.Passphrase("API key of the bot"); err == nil {
-			err = setup.Check(ctx, s, setupHTTP)
+			err = setup.Check(ctx, s, hc)
 		}
 	}
 	if err != nil {
@@ -150,7 +167,7 @@ func setupHere(ctx context.Context, m setup.Machine, in *bufio.Reader) error {
 	defer stopped()
 	joined := make(chan error, 1)
 	go func() { joined <- m.Join(ctx, there); there.Close() }()
-	err = setup.Gather(s, []setup.Conn{here}, func(p setup.Progress) {
+	err = setup.Gather(s, []string{proxy}, []setup.Conn{here}, func(p setup.Progress) {
 		if p.Code != "" {
 			if q, qerr := devicecli.DrawQR(p.Code); qerr == nil {
 				fmt.Printf("%s\nScan this with the Securl app. It holds the key of the bot: let nobody photograph it.\n", q)

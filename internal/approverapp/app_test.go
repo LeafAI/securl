@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -119,6 +120,35 @@ func TestPairReadAndAnswer(t *testing.T) {
 	for _, bad := range []map[string]any{{"method": "nothing"}, {"method": "read"}, {"method": "answer"}, {"method": "send"}, {"method": "pair", "code": "x"}} {
 		if call(t, app, bad).Error == "" {
 			t.Errorf("%v worked", bad)
+		}
+	}
+}
+
+func TestTheAppReadsAndPairsThroughTheProxy(t *testing.T) {
+	asked := make(chan string, 8)
+	p := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked <- r.Method + " " + r.Host
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer p.Close()
+	a := &App{}
+	for range 2 {
+		ch, err := a.open(device.Channel{Type: "zulip", Site: "https://chat.example.invalid", Email: "bot@example.invalid", Key: "key-for-a-test-0123456789abcdefg",
+			Requests: "private/r", Answers: "private/a"}, p.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ch.Read(t.Context(), 0); err == nil {
+			t.Error("the proxy refused, and the request went another way")
+		}
+		if g := <-asked; g != "CONNECT chat.example.invalid:443" {
+			t.Error(g)
+		}
+	}
+	for proxy, bad := range map[string]bool{"": false, "socks5://127.0.0.1:1": false, "127.0.0.1:1080": true, "http://u:SECRET@h": true} {
+		b, _ := json.Marshal(map[string]string{"method": "proxy", "proxy": proxy})
+		if out := string(a.Call(b)); strings.Contains(out, "error") != bad || strings.Contains(out, "SECRET") {
+			t.Errorf("%q: %s", proxy, out)
 		}
 	}
 }

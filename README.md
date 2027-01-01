@@ -324,6 +324,7 @@ zulip_links:
   email: securl-bot@yourorg.zulipchat.com
   user_id: 12345
   api_key_file: zulip-links.key
+  # proxy: http://127.0.0.1:1080   # optional; http or socks5: how this machine reaches Zulip
 ```
 
 Use the bot's API email and **your own numeric Zulip user ID**. Save only the bot API key in

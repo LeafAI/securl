@@ -18,6 +18,7 @@ import (
 	"github.com/LeafAI/securl/internal/devicehub"
 	"github.com/LeafAI/securl/internal/hidden"
 	"github.com/LeafAI/securl/internal/notify"
+	"github.com/LeafAI/securl/internal/proxyurl"
 	"github.com/LeafAI/securl/internal/vault"
 	"github.com/LeafAI/securl/internal/zulip"
 )
@@ -108,6 +109,13 @@ func add(ctx context.Context, args []string, e *Env) error {
 	z := e.Config.ZulipLinks
 	if z == nil {
 		return errors.New("devices are reached through Zulip: configure zulip_links first")
+	}
+	if e.HTTP == nil {
+		hc, err := proxyurl.Client(z.Proxy)
+		if err != nil {
+			return fmt.Errorf("zulip_links.proxy: %w", err)
+		}
+		e.HTTP = hc
 	}
 	reg, err := e.open()
 	if err != nil {

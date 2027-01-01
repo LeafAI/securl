@@ -72,7 +72,7 @@ class HomePage extends StatelessWidget {
   const HomePage(this.m, {super.key});
   final Approver m;
 
-  void _setUp(BuildContext c) => Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => SetupPage(m.core)));
+  void _setUp(BuildContext c) => Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => SetupPage(m.core, proxy: m.proxy, keepProxy: m.useProxy)));
 
   void _pair(BuildContext c) => Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => PairPage(m)));
 
@@ -84,6 +84,7 @@ class HomePage extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Securl'), actions: [
         if (canSetUp) TextButton.icon(key: const Key('set-up'), icon: const Icon(Icons.settings_suggest), onPressed: () => _setUp(context), label: const Text('Set up securl')),
+        IconButton(key: const Key('proxy'), tooltip: 'Proxy', icon: Icon(m.proxy.isEmpty ? Icons.public : Icons.vpn_lock), onPressed: () => showDialog<void>(context: context, builder: (_) => ProxyDialog(m))),
         IconButton(key: const Key('pair'), tooltip: 'Pair a computer', icon: const Icon(Icons.add_link), onPressed: () => _pair(context)),
       ]),
       body: RefreshIndicator(
@@ -143,6 +144,54 @@ class HomePage extends StatelessWidget {
     final yes = await confirm(context, 'Forget ${c.host}?', 'This device can then not answer its requests. Also run "securl device remove" on the computer.', 'Forget');
     if (yes) await m.forget(c);
   }
+}
+
+/// Asks for the proxy of this device.
+class ProxyDialog extends StatefulWidget {
+  const ProxyDialog(this.m, {super.key});
+  final Approver m;
+  @override
+  State<ProxyDialog> createState() => _ProxyDialogState();
+}
+
+class _ProxyDialogState extends State<ProxyDialog> {
+  late final _address = TextEditingController(text: widget.m.proxy);
+  String? _error;
+
+  @override
+  void dispose() {
+    _address.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    try {
+      await widget.m.useProxy(_address.text);
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) setState(() => _error = describe(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Proxy'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Only if this device cannot reach Zulip directly. 127.0.0.1 means this device itself.'),
+          TextField(
+            key: const Key('proxy-address'),
+            controller: _address,
+            autocorrect: false,
+            enableSuggestions: false,
+            keyboardType: TextInputType.url,
+            decoration: InputDecoration(labelText: 'Address (empty: no proxy)', hintText: 'http://host:port or socks5://host:port', errorText: _error, errorMaxLines: 3),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(key: const Key('proxy-save'), onPressed: _save, child: const Text('Save')),
+        ],
+      );
 }
 
 Future<bool> confirm(BuildContext context, String title, String text, String yes) async =>

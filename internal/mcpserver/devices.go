@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/http"
 	"sync"
 
 	"crypto/aes"
@@ -14,6 +15,7 @@ import (
 	"github.com/LeafAI/securl/internal/device"
 	"github.com/LeafAI/securl/internal/devicehub"
 	"github.com/LeafAI/securl/internal/flow"
+	"github.com/LeafAI/securl/internal/proxyurl"
 	"github.com/LeafAI/securl/internal/site"
 	"github.com/LeafAI/securl/internal/vault"
 )
@@ -25,6 +27,7 @@ type deviceState struct {
 	registry *devicehub.Registry
 	wakes    map[string][]byte // the one-time key, encrypted to each device
 	sealed   []byte            // the vault's key under the one-time key
+	http     *http.Client
 }
 
 var errVaultChanged = errors.New("the vault was changed by another process while it was locked: unlock it in a terminal")
@@ -47,6 +50,17 @@ func (s *Server) registry() (*devicehub.Registry, error) {
 	return s.idleDevices.registry, nil
 }
 
+// deviceHTTP is one client for all requests to devices, so that connections are used again.
+func (s *Server) deviceHTTP(proxy string) (*http.Client, error) {
+	s.idleDevices.mu.Lock()
+	defer s.idleDevices.mu.Unlock()
+	var err error
+	if s.idleDevices.http == nil {
+		s.idleDevices.http, err = proxyurl.Client(proxy)
+	}
+	return s.idleDevices.http, err
+}
+
 // askDevices is flow.Config.Devices.
 func (s *Server) askDevices() (flow.Devices, error) {
 	r, err := s.registry()
@@ -62,7 +76,13 @@ func (s *Server) askDevices() (flow.Devices, error) {
 	if s.vault.State() == vault.Unlocked {
 		wakes = nil
 	}
-	return &devicehub.Asker{Registry: r, HTTP: s.zulipHTTP, Every: s.deviceEvery, Wakes: wakes, Log: s.log, Still: s.registry}, nil
+	hc := s.zulipHTTP
+	if z := s.cfg.ZulipLinks; hc == nil && z != nil {
+		if hc, err = s.deviceHTTP(z.Proxy); err != nil {
+			return nil, err
+		}
+	}
+	return &devicehub.Asker{Registry: r, HTTP: hc, Every: s.deviceEvery, Wakes: wakes, Log: s.log, Still: s.registry}, nil
 }
 
 func (s *Server) onDevice(f *flow.Flow, d device.Device, mode string, round int) {

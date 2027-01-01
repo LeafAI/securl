@@ -8,7 +8,7 @@ import (
 )
 
 // secretPaths are the settings whose values must not be echoed to a terminal.
-var secretPaths = [][]string{{"dingtalk", "secret"}, {"dingtalk", "webhook"}, {"telegram", "proxy"}}
+var secretPaths = [][]string{{"dingtalk", "secret"}, {"dingtalk", "webhook"}, {"telegram", "proxy"}, {"zulip_links", "proxy"}}
 
 // Mask hides all but the last 4 characters of a secret; short values are hidden entirely. A DingTalk
 // webhook keeps its address and only the access_token is masked.
