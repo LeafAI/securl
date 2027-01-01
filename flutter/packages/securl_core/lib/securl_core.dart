@@ -12,7 +12,7 @@ class SecurlCore {
   Future<Map<String, dynamic>> call(String method, [Map<String, dynamic> args = const {}]) async {
     final out = await _channel.invokeMethod<String>('call', {'json': jsonEncode({...args, 'method': method})});
     final reply = jsonDecode(out!) as Map<String, dynamic>;
-    if (reply['error'] != null) throw SecurlException(reply['error'] as String);
+    if (reply['error'] != null) throw SecurlException(reply['error'] as String, reply);
     return reply;
   }
 
@@ -36,8 +36,11 @@ class SecurlCore {
 }
 
 class SecurlException implements Exception {
-  const SecurlException(this.message);
+  const SecurlException(this.message, [this.more = const {}]);
   final String message;
+
+  /// The rest of the answer.
+  final Map<String, dynamic> more;
   @override
   String toString() => message;
 }

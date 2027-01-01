@@ -65,6 +65,8 @@ jobs:
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       - run: go test -race -timeout 20m ./...
+      # Two machines set up from nothing, with the real program, ssh and terminals.
+      - run: sudo apt-get install -y -qq expect openssh-server && go test -tags securl_e2e ./internal/setup/e2e -count=1 -v -timeout 10m
       - run: go build -ldflags "-X github.com/LeafAI/securl/internal/mcpserver.Version=ci" -o /tmp/securl . && /tmp/securl version
   image:
     runs-on: ubuntu-latest

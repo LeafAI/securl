@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"strings"
@@ -27,6 +28,9 @@ const setupUsage = `usage: securl setup
 Sets securl up on this machine: the Zulip bot and channel, the vault, the daemon and your phone. The Securl Approver app on a desktop
 does the same for several machines at once. Everything secret is typed here, in this terminal.`
 
+// setupHTTP is nil, except in the end-to-end test (setup_e2e.go).
+var setupHTTP *http.Client
+
 // runSetup runs "securl setup" (this machine alone, in this terminal) and "securl setup join --socket <path>", which the desktop app runs in
 // a terminal window of each machine.
 func runSetup(args []string) int {
@@ -43,7 +47,7 @@ func runSetup(args []string) int {
 		return 2
 	}
 	in := bufio.NewReader(os.Stdin)
-	m := setup.Machine{ConfigPath: path, Say: os.Stdout, Every: 2 * time.Second, TestTTL: 10 * time.Minute,
+	m := setup.Machine{ConfigPath: path, Say: os.Stdout, Every: 2 * time.Second, TestTTL: 10 * time.Minute, HTTP: setupHTTP,
 		Passphrase: func(label string) (string, error) {
 			fmt.Printf("%s: ", label)
 			s, err := secret()
@@ -125,12 +129,12 @@ func setupHere(ctx context.Context, m setup.Machine, in *bufio.Reader) error {
 		if perr != nil {
 			return perr
 		}
-		s, err = setup.Connect(ctx, site, email, pass, nil)
+		s, err = setup.Connect(ctx, site, email, pass, setupHTTP)
 	} else {
 		s = setup.Settings{Site: strings.TrimRight(site, "/"), Email: ask("Email of the bot: "), Channel: ask("Name of the private channel: ")}
 		fmt.Sscan(ask("Your own numeric user ID: "), &s.UserID)
 		if s.Key, err = m.Passphrase("API key of the bot"); err == nil {
-			err = setup.Check(ctx, s, nil)
+			err = setup.Check(ctx, s, setupHTTP)
 		}
 	}
 	if err != nil {
