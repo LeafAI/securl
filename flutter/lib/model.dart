@@ -7,6 +7,9 @@ import 'package:securl_core/securl_core.dart';
 
 typedef Json = Map<String, dynamic>;
 
+/// What a person typed as the address of a proxy, with the usual scheme when they left it out.
+String proxyAddress(String s) => s.trim().isEmpty || s.contains('://') ? s.trim() : 'http://${s.trim()}';
+
 /// A computer that this device is paired with. [data] has private keys: it goes to the Go library and to the secure storage only.
 class Computer {
   Computer(this.data, this.alias);
@@ -80,6 +83,9 @@ class Approver extends ChangeNotifier {
   bool software = false;
   String? error;
   List<Computer> computers = [];
+
+  /// How this device reaches the channel; empty: directly. It can hold a password, so it is kept with the keys.
+  String proxy = '';
   final Map<String, Request> _requests = {};
   final Set<String> _over = {};
   Timer? _timer;
@@ -98,7 +104,10 @@ class Approver extends ChangeNotifier {
     try {
       software = await core.protection() == 'software';
       final s = await core.load('Show the requests of your computers');
-      computers = s == null ? [] : [for (final c in jsonDecode(s) as List) Computer.fromJson(c as Json)];
+      final was = s == null ? const <String, dynamic>{} : jsonDecode(s);
+      final kept = was is List ? {'computers': was} : was as Json; // the first builds kept the list alone
+      computers = [for (final c in kept['computers'] as List? ?? []) Computer.fromJson(c as Json)];
+      proxy = kept['proxy'] as String? ?? '';
       unlocked = true;
       resume();
     } catch (e) {
@@ -113,9 +122,28 @@ class Approver extends ChangeNotifier {
     unlocked = false;
     loading = false;
     computers = [];
+    proxy = '';
     _requests.clear();
     _over.clear();
     notifyListeners();
+  }
+
+  Future<void> _save() => computers.isEmpty && proxy.isEmpty ? core.clear() : core.save(jsonEncode({'computers': computers, 'proxy': proxy}));
+
+  /// Uses and keeps another proxy. An address that cannot be one is refused, and the old one stays.
+  Future<void> useProxy(String address) async {
+    final next = proxyAddress(address);
+    await core.call('proxy', {'proxy': next});
+    final old = proxy;
+    proxy = next;
+    try {
+      await _save();
+    } catch (_) {
+      proxy = old;
+      rethrow;
+    }
+    notifyListeners();
+    await refresh();
   }
 
   void resume() {
@@ -140,7 +168,7 @@ class Approver extends ChangeNotifier {
 
   Future<void> _read(Computer c) async {
     try {
-      final out = await core.call('read', {'pairing': c.data, 'after': c.last});
+      final out = await core.call('read', {'pairing': c.data, 'after': c.last, 'proxy': proxy});
       if (!computers.contains(c)) return;
       for (final id in out['done'] as List? ?? []) {
         _over.add(id as String);
@@ -159,7 +187,7 @@ class Approver extends ChangeNotifier {
 
   Future<void> answer(Request r, Json answer) async {
     final yes = answer['action'] == 'submit';
-    final held = await core.call('answer', {'pairing': r.computer.data, 'request': r.j, 'answer': answer});
+    final held = await core.call('answer', {'pairing': r.computer.data, 'request': r.j, 'answer': answer, 'proxy': proxy});
     final sig = await core.sign(r.computer.alias, base64Decode(held['digest'] as String), '${yes ? 'Approve' : 'Reject'}: ${r.title}');
     await core.call('send', {'handle': held['handle'], 'signature': base64Encode(sig)});
     _over.add(r.id);
@@ -172,7 +200,7 @@ class Approver extends ChangeNotifier {
     final alias = 'device-${DateTime.now().microsecondsSinceEpoch}';
     final pub = await core.makeKey(alias);
     try {
-      final held = await core.call('pair', {'code': code, 'name': name, 'sign': base64Encode(pub)});
+      final held = await core.call('pair', {'code': code, 'name': name, 'sign': base64Encode(pub), 'proxy': proxy});
       final sig = await core.sign(alias, base64Decode(held['digest'] as String), 'Pair this device');
       await core.call('send', {'handle': held['handle'], 'signature': base64Encode(sig)});
       return Pairing(alias, held['handle'] as String);
@@ -201,7 +229,7 @@ class Approver extends ChangeNotifier {
     final ids = {for (final c in p.computers) c.id};
     final old = [for (final c in computers) if (ids.contains(c.id)) c];
     computers = [for (final c in computers) if (!ids.contains(c.id)) c, ...p.computers];
-    await core.save(jsonEncode(computers));
+    await _save();
     await _dropKeys(old);
     resume();
     notifyListeners();
@@ -215,11 +243,7 @@ class Approver extends ChangeNotifier {
   Future<void> forget(Computer c) async {
     computers = [for (final x in computers) if (x != c) x];
     _requests.removeWhere((_, r) => r.computer == c);
-    if (computers.isEmpty) {
-      await core.clear();
-    } else {
-      await core.save(jsonEncode(computers));
-    }
+    await _save();
     await _dropKeys([c]);
     notifyListeners();
   }

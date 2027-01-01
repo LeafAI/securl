@@ -56,6 +56,10 @@ the daemon runs and logs why, and each request that needs a link fails. A reject
 Remove the entire `zulip_links:` block and restart to restore the previous route. Keep your DingTalk
 webhook for Archery, database and Redis team notifications if you use those features.
 
+**Where Zulip is reached only through a proxy:** `securl config set zulip_links.proxy http://127.0.0.1:1080` (http or socks5; it may hold
+`user:password`, which is never shown), then restart the daemon. It carries links, answers and the requests to devices. The `HTTPS_PROXY` of
+the environment is not used for them.
+
 Treat this DM and the Zulip server as trusted. They receive the link including its fragment.
 Check the bot, request origin, destination and key code before entering anything on the page.
 Never reply with credentials in chat.
@@ -94,6 +98,8 @@ The Securl app answers requests in place of the page. It uses the Zulip link bot
 
 - **While a device is registered no link is sent**, whatever the configuration says, and a request that cannot be delivered fails.
 - Adding and removing takes the passphrase in a terminal. A program cannot do it for you.
+- **The app behind a proxy:** set it with the globe in the app. Each device has its own, because 127.0.0.1 is the device itself. It is kept
+  with the keys of the device, and the code for pairing does not hold it.
 - **A lost device:** `securl device remove <id>`, then make a new key for its bot in Zulip. With the usual single bot, save the new key in
   `zulip_links.api_key_file`, run `securl vault migrate`, restart the daemon, and pair your other devices again.
 - Register two devices, so that losing one does not leave you with a terminal only.

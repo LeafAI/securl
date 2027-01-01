@@ -78,6 +78,11 @@ func scan(ctx context.Context, t *testing.T, chat *chatfake.Server, code string)
 // run joins the machines and returns what each side ended with.
 func run(t *testing.T, chat *chatfake.Server, show func(Progress), boxes ...*box) (gather error, joins []error) {
 	t.Helper()
+	return runWith(t, chat, nil, show, boxes...)
+}
+
+func runWith(t *testing.T, chat *chatfake.Server, proxies []string, show func(Progress), boxes ...*box) (gather error, joins []error) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	var conns []Conn
@@ -88,7 +93,7 @@ func run(t *testing.T, chat *chatfake.Server, show func(Progress), boxes ...*box
 		conns = append(conns, here)
 		wg.Go(func() { joins[i] = b.Join(ctx, there); there.Close() })
 	}
-	gather = Gather(joinSettings, conns, func(p Progress) {
+	gather = Gather(joinSettings, proxies, conns, func(p Progress) {
 		if p.Code != "" {
 			go func() {
 				if d := scan(ctx, t, chat, p.Code); d != "" {

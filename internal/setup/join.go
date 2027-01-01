@@ -17,6 +17,7 @@ import (
 	"github.com/LeafAI/securl/internal/configedit"
 	"github.com/LeafAI/securl/internal/device"
 	"github.com/LeafAI/securl/internal/devicehub"
+	"github.com/LeafAI/securl/internal/proxyurl"
 	"github.com/LeafAI/securl/internal/vault"
 )
 
@@ -138,6 +139,15 @@ func (m Machine) join(ctx context.Context, w *wire) error {
 	if err != nil {
 		return err
 	}
+	if m.HTTP == nil {
+		proxy, _, err := ed.Get("zulip_links.proxy") // from the app, or one that this machine has already
+		if err != nil {
+			return err
+		}
+		if m.HTTP, err = proxyurl.Client(proxy); err != nil {
+			return fmt.Errorf("zulip_links.proxy: %w", err)
+		}
+	}
 	cfg, err := config.Load(m.ConfigPath)
 	if err != nil {
 		return err
@@ -244,6 +254,11 @@ func (m Machine) configure(s Settings) (*configedit.Editor, error) {
 			return nil, err
 		}
 	}
+	if s.Proxy != "" {
+		if err := ed.Set("zulip_links.proxy", s.Proxy); err != nil {
+			return nil, err
+		}
+	}
 	before, err := os.ReadFile(m.ConfigPath)
 	if errors.Is(err, os.ErrNotExist) {
 		if err := ed.Set("vault.idle_lock", "30m"); err != nil { // a new machine; one that is configured keeps its own choice
@@ -261,7 +276,7 @@ func (m Machine) configure(s Settings) (*configedit.Editor, error) {
 	if diff := changed(string(before), string(after)); len(diff) > 0 {
 		m.say("These lines of %s will change, and no others:\n", m.ConfigPath)
 		for _, l := range diff {
-			m.say("    %s", l)
+			m.say("    %s", proxyurl.Hide(l))
 		}
 		m.say("")
 	}
@@ -413,8 +428,8 @@ type Progress struct {
 }
 
 // Gather is the app's side: it brings the machines together under one code. The first connection is of this computer, whose window asks
-// the person to compare the digits. The caller closes the connections, which also ends a Gather that waits.
-func Gather(s Settings, conns []Conn, show func(Progress)) error {
+// the person to compare the digits. proxies has the proxy of each machine that needs one, in the same order. The caller closes the connections, which also ends a Gather that waits.
+func Gather(s Settings, proxies []string, conns []Conn, show func(Progress)) error {
 	if len(conns) == 0 || len(conns) > device.MaxPeers+1 {
 		return fmt.Errorf("choose between 1 and %d machines", device.MaxPeers+1)
 	}
@@ -446,7 +461,12 @@ func Gather(s Settings, conns []Conn, show func(Progress)) error {
 		wires[i] = newWire(c)
 	}
 	if err := each(func(i int, w *wire) error {
-		if err := w.send(message{Settings: &s}); err != nil {
+		mine := s
+		mine.Proxy = ""
+		if i < len(proxies) {
+			mine.Proxy = proxies[i]
+		}
+		if err := w.send(message{Settings: &mine}); err != nil {
 			return err
 		}
 		m, err := w.next()

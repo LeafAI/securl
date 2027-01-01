@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/LeafAI/securl/internal/config"
+	"github.com/LeafAI/securl/internal/proxyurl"
 	"github.com/LeafAI/securl/internal/zulip"
 )
 
@@ -38,7 +39,8 @@ func NewZulipLinks(z config.ZulipLinks, hc *http.Client, secrets Secrets) (Sende
 	if err != nil {
 		return nil, err
 	}
-	client, err := zulip.New(z.Site, z.Email, key, zulip.Options{HTTP: hc})
+	proxy, _ := proxyurl.Parse(z.Proxy) // Validate has looked at it
+	client, err := zulip.New(z.Site, z.Email, key, zulip.Options{HTTP: hc, Proxy: proxy})
 	if err != nil {
 		return nil, err
 	}

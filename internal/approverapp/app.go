@@ -15,6 +15,7 @@ import (
 
 	"github.com/LeafAI/securl/internal/device"
 	"github.com/LeafAI/securl/internal/devicechannel"
+	"github.com/LeafAI/securl/internal/proxyurl"
 )
 
 // Pairing is what the app keeps, in its secure storage, for each computer.
@@ -37,6 +38,7 @@ type input struct {
 	Answer    device.Answer  `json:"answer"`
 	Handle    string         `json:"handle"`
 	Signature []byte         `json:"signature"`
+	Proxy     string         `json:"proxy"` // how this device reaches the channel
 }
 
 type output struct {
@@ -72,6 +74,8 @@ type App struct {
 	mu   sync.Mutex
 	next int
 	held map[string]*waiting
+	via  string       // the proxy of hc
+	hc   *http.Client // kept, so that connections are used again
 }
 
 // Call runs one method.
@@ -100,6 +104,9 @@ func (a *App) run(x input) (output, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	switch x.Method {
+	case "proxy": // is this one that could be used?
+		_, err := proxyurl.Parse(x.Proxy)
+		return output{}, err
 	case "offer":
 		o, err := device.ParseOffer(x.Code, a.now())
 		out := output{Host: o.Host, Site: o.Channel.Site}
@@ -119,6 +126,26 @@ func (a *App) run(x input) (output, error) {
 		return a.send(ctx, x)
 	}
 	return output{}, fmt.Errorf("unknown method %q", x.Method)
+}
+
+// open makes the app's side of a channel.
+func (a *App) open(c device.Channel, proxy string) (devicechannel.Channel, error) {
+	if a.HTTP != nil {
+		return devicechannel.Open(c, devicechannel.App, a.HTTP)
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.hc == nil || a.via != proxy {
+		hc, err := proxyurl.Client(proxy)
+		if err != nil {
+			return nil, fmt.Errorf("proxy: %w", err)
+		}
+		if a.hc != nil {
+			a.hc.CloseIdleConnections()
+		}
+		a.hc, a.via = hc, proxy
+	}
+	return devicechannel.Open(c, devicechannel.App, a.hc)
 }
 
 func (a *App) hold(w *waiting) output {
@@ -167,7 +194,7 @@ func (a *App) pair(x input) (output, error) {
 	if err != nil {
 		return output{}, err
 	}
-	ch, err := devicechannel.Open(o.Channel, devicechannel.App, a.HTTP)
+	ch, err := a.open(o.Channel, x.Proxy)
 	if err != nil {
 		return output{}, err
 	}
@@ -220,7 +247,7 @@ func (a *App) read(ctx context.Context, x input) (output, error) {
 	if err != nil {
 		return output{}, err
 	}
-	ch, err := devicechannel.Open(x.Pairing.Channel, devicechannel.App, a.HTTP)
+	ch, err := a.open(x.Pairing.Channel, x.Proxy)
 	if err != nil {
 		return output{}, err
 	}
@@ -245,7 +272,7 @@ func (a *App) answer(x input) (output, error) {
 	if err != nil {
 		return output{}, err
 	}
-	ch, err := devicechannel.Open(x.Pairing.Channel, devicechannel.App, a.HTTP)
+	ch, err := a.open(x.Pairing.Channel, x.Proxy)
 	if err != nil {
 		return output{}, err
 	}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/LeafAI/securl/internal/config"
+	"github.com/LeafAI/securl/internal/proxyurl"
 	"github.com/LeafAI/securl/internal/zulip"
 )
 
@@ -36,11 +37,12 @@ func NewZulipAnswers(z config.ZulipLinks, hc *http.Client, secrets Secrets, log 
 	if err != nil {
 		return nil, err
 	}
+	proxy, _ := proxyurl.Parse(z.Proxy) // Validate has looked at it
 	hookKey, err := botKey("zulip_links.answers.api_key_file", z.Answers.APIKeyFile, config.ZulipAnswersKeyName, secrets)
 	if err != nil {
 		return nil, err
 	}
-	client, err := zulip.New(z.Site, z.Email, key, zulip.Options{HTTP: hc})
+	client, err := zulip.New(z.Site, z.Email, key, zulip.Options{HTTP: hc, Proxy: proxy})
 	if err != nil {
 		return nil, err
 	}

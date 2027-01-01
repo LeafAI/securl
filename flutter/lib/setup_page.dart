@@ -21,6 +21,7 @@ Future<String?> pickPackage() => const MethodChannel('securl/files').invokeMetho
 class Machine {
   Machine(this.host);
   final String host; // '' is this computer
+  final proxy = TextEditingController();
   String? package, trouble;
   List<String>? plan;
   bool looking = false;
@@ -30,10 +31,14 @@ class Machine {
 
 /// Zulip, then the machines, then their terminal windows and the phone.
 class SetupPage extends StatefulWidget {
-  const SetupPage(this.core, {this.pick = pickPackage, this.every = const Duration(milliseconds: 700), super.key});
+  const SetupPage(this.core, {this.pick = pickPackage, this.every = const Duration(milliseconds: 700), this.proxy = '', this.keepProxy, super.key});
   final SecurlCore core;
   final PickFile pick;
   final Duration every;
+
+  /// The proxy of the app, and what keeps another one once it has worked.
+  final String proxy;
+  final Future<void> Function(String)? keepProxy;
   @override
   State<SetupPage> createState() => _SetupPageState();
 }
@@ -61,8 +66,17 @@ class _SetupPageState extends State<SetupPage> {
   bool get _finished => _started && !_running && _error == null;
 
   @override
+  void initState() {
+    super.initState();
+    _field('proxy').text = widget.proxy;
+  }
+
+  @override
   void dispose() {
     _timer?.cancel();
+    for (final m in _machines) {
+      m.proxy.dispose();
+    }
     if (_running) widget.core.call('setup.stop');
     for (final c in _text.values) {
       c.clear();
@@ -89,21 +103,24 @@ class _SetupPageState extends State<SetupPage> {
         String v(String n) => _field(n).text.trim();
         var site = v('site');
         if (!site.contains('://')) site = 'https://$site';
+        final proxy = proxyAddress(v('proxy'));
         final Json out;
         if (_ownBot) {
           out = await widget.core.call('setup.bot',
-              {'site': site, 'email': v('bot'), 'key': v('key'), 'user_id': int.tryParse(v('user')) ?? 0, 'channel': v('channel')});
+              {'site': site, 'email': v('bot'), 'key': v('key'), 'user_id': int.tryParse(v('user')) ?? 0, 'channel': v('channel'), 'proxy': proxy});
           _field('key').clear();
         } else {
           final password = _field('password').text;
           _field('password').clear();
           try {
-            out = await widget.core.call('setup.connect', {'site': site, 'email': v('email'), 'password': password});
+            out = await widget.core.call('setup.connect', {'site': site, 'email': v('email'), 'password': password, 'proxy': proxy});
           } on SecurlException catch (e) {
             if (e.more['ask_admin'] == true) setState(() => _ownBot = true);
             rethrow;
           }
         }
+        if (proxy != widget.proxy) await widget.keepProxy?.call(proxy);
+        _machines.first.proxy.text = proxy;
         _channel = out['channel'] as String;
         _bot = out['email'] as String;
         _hosts = [for (final h in (await widget.core.call('setup.hosts'))['hosts'] as List? ?? []) h as String];
@@ -138,7 +155,7 @@ class _SetupPageState extends State<SetupPage> {
 
   Future<void> _start() => _try(() async {
         await widget.core.call('setup.start', {
-          'machines': [for (final m in _machines) {'host': m.host, 'package': m.package ?? ''}]
+          'machines': [for (final m in _machines) {'host': m.host, 'package': m.package ?? '', 'proxy': proxyAddress(m.proxy.text)}]
         });
         _said.clear();
         _digits = null;
@@ -219,6 +236,8 @@ class _SetupPageState extends State<SetupPage> {
           _input('channel', 'Name of the channel'),
           _input('user', 'Your own user ID (a number, shown in your Zulip profile)'),
         ],
+        _input('proxy', 'Proxy (optional)', hint: 'http://127.0.0.1:1080 or socks5://127.0.0.1:1080'),
+        const Text('Only if this computer cannot reach Zulip directly. Your servers and your phone have a setting of their own.'),
         const SizedBox(height: 16),
         FilledButton(key: const Key('setup-connect'), onPressed: _busy ? null : _connect, child: Text(_busy ? 'Connecting...' : 'Connect')),
         TextButton(onPressed: () => setState(() => _ownBot = !_ownBot), child: Text(_ownBot ? 'Make the bot for me' : 'I already have a bot')),
@@ -264,6 +283,13 @@ class _SetupPageState extends State<SetupPage> {
                 if (m.looking) const LinearProgressIndicator(),
                 if (m.trouble != null) Text(m.trouble!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
                 for (final p in plan ?? const <String>[]) Text('•  $p'),
+                TextField(
+                  key: Key('machine-proxy-${m.host}'),
+                  controller: m.proxy,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: InputDecoration(labelText: 'Proxy for Zulip on ${m.host.isEmpty ? 'this computer' : m.host} (optional)', hintText: 'empty: keep what it has'),
+                ),
                 if (m.package != null) Text('Package: ${m.package!.split('/').last}'),
                 Row(children: [
                   TextButton(onPressed: m.looking ? null : () => _choose(m), child: const Text('Use another package...')),

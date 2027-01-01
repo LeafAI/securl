@@ -17,6 +17,7 @@ import (
 type Choice struct {
 	Host    string `json:"host"`
 	Package string `json:"package,omitempty"` // a package file to install instead of what the app brings
+	Proxy   string `json:"proxy,omitempty"`   // how this machine reaches Zulip
 }
 
 // Session is one setup, as the app runs it.
@@ -91,7 +92,11 @@ func (s Session) Start(ctx context.Context, chosen []Choice, show func(Event)) e
 		}
 	})
 	defer stop()
-	return Gather(s.Settings, conns, func(p Progress) {
+	proxies := make([]string, len(chosen))
+	for i, c := range chosen {
+		proxies[i] = c.Proxy
+	}
+	return Gather(s.Settings, proxies, conns, func(p Progress) {
 		switch {
 		case p.Code != "":
 			show(Event{Step: "code", Text: p.Code})

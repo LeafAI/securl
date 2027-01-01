@@ -22,11 +22,12 @@ type Settings struct {
 	Key     string `json:"key"`
 	UserID  int64  `json:"user_id"` // who is told of a request
 	Channel string `json:"channel"`
+	Proxy   string `json:"proxy,omitempty"` // how the machine that gets these settings reaches the site
 }
 
 // Links is the part of the settings that belongs in the configuration. The key does not.
 func (s Settings) Links() config.ZulipLinks {
-	return config.ZulipLinks{Site: s.Site, Email: s.Email, UserID: s.UserID}
+	return config.ZulipLinks{Site: s.Site, Email: s.Email, UserID: s.UserID, Proxy: s.Proxy}
 }
 
 // Validate checks the shape of the settings, and nothing at Zulip.

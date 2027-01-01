@@ -16,6 +16,7 @@ class FakeCore extends SecurlCore {
   List<Json> requests = [];
   List<String> done = [];
   final keys = <String>{};
+  final proxies = <String, dynamic>{};
 
   @override
   Future<String> protection() async => 'hardware';
@@ -41,7 +42,10 @@ class FakeCore extends SecurlCore {
 
   @override
   Future<Json> call(String method, [Json args = const {}]) async {
+    proxies[method] = args['proxy'];
     switch (method) {
+      case 'proxy':
+        if (args['proxy'] == 'http://bad') throw const SecurlException('give an address');
       case 'read':
         return {'requests': requests, 'done': done, 'last': 1};
       case 'answer':
@@ -82,9 +86,11 @@ Future<Approver> open(WidgetTester t, FakeCore core) async {
   return m;
 }
 
-final paired = jsonEncode([
-  {'alias': 'device-1', 'pairing': {'host': 'laptop', 'computer': 'QQ=='}}
-]);
+final paired = jsonEncode({
+  'computers': [
+    {'alias': 'device-1', 'pairing': {'host': 'laptop', 'computer': 'QQ=='}}
+  ]
+});
 
 void main() {
   screens('pairing shows the digits and keeps the computer', (t) async {
@@ -208,5 +214,50 @@ void main() {
     for (final bad in ['https://evil.example/a', 'http://idp.example/a', 'https://idp.example@evil.example/', 'javascript:alert(1)', '']) {
       expect(at(bad, 'idp.example'), isNull, reason: bad);
     }
+  });
+
+  screens('a proxy is used for everything, kept and taken away again', (t) async {
+    final core = FakeCore();
+    await open(t, core);
+    Future<void> set(String address) async {
+      await t.tap(find.byKey(const Key('proxy')));
+      await t.pumpAndSettle();
+      await t.enterText(find.byKey(const Key('proxy-address')), address);
+      await t.tap(find.byKey(const Key('proxy-save')));
+      await t.pumpAndSettle();
+    }
+
+    await set('bad');
+    expect(find.text('give an address'), findsOneWidget);
+    expect(core.stored, isNull);
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+
+    await set('10.0.0.5:1080');
+    expect(core.stored, contains('http://10.0.0.5:1080'));
+    await t.tap(find.byKey(const Key('pair-first')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('code')), 'securl-pair:x');
+    await t.tap(find.byKey(const Key('use-code')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('same')));
+    await t.pumpAndSettle();
+    expect(core.proxies['pair'], 'http://10.0.0.5:1080');
+    expect(core.proxies['read'], 'http://10.0.0.5:1080');
+
+    _model.lock();
+    expect(_model.proxy, isEmpty);
+    await _model.unlock();
+    await t.pumpAndSettle();
+    expect(_model.proxy, 'http://10.0.0.5:1080');
+    expect(find.text('laptop'), findsOneWidget);
+    await set('');
+    expect(core.stored, isNot(contains('10.0.0.5')));
+    expect(core.proxies['read'], '');
+  });
+
+  screens('what the first builds kept is still read', (t) async {
+    await open(t, FakeCore(stored: jsonEncode((jsonDecode(paired) as Json)['computers'])));
+    expect(find.text('laptop'), findsOneWidget);
   });
 }
