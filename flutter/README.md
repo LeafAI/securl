@@ -5,7 +5,14 @@ Answers the requests of securl on your own device: Android 11 or later, iOS 15 o
 
 ## Build
 
-You need Go, Flutter, and Xcode or the Android SDK with an NDK.
+You need Go, Flutter, and Xcode or the Android SDK with an NDK. From the root of the repository:
+
+```
+make app-macos                           # dist/securl-approver_macos.pkg
+make app-apk                             # dist/securl-approver.apk
+```
+
+`DIST` names another directory. For an iPhone, or to work on the app, build the parts yourself:
 
 ```
 flutter/golib/build.sh apple android     # the Go library: do this first, and after a change of the Go code
@@ -15,7 +22,8 @@ flutter build ios                        # iOS: choose your own team in Xcode fi
 flutter build macos                      # macOS
 ```
 
-There is no signed release yet: a phone takes a build that you signed yourself.
+There is no signed release yet. The package for macOS is not signed by Apple, so open it with a right-click the first time. The APK is signed
+with the debug key of the computer that built it: a build from another computer does not install over it.
 
 ## Test
 

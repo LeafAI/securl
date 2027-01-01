@@ -25,7 +25,7 @@ unexport DRIVERS DRIVERS_SSH_KEY
 export SECURL_DRIVERS SECURL_DRIVERS_SSH_KEY
 GENERATE = go run generate.go --
 
-.PHONY: deb rpm macos
+.PHONY: deb rpm macos app-macos app-apk
 # Whether any driver is asked for is decided on the text ($(value) of a variable that is not there is empty, and is never expanded)
 # and in a variable of this file's own name, so that nothing in the environment can say it. GNU make 3.81, which macOS ships, has no
 # undefine: SECURL_PLAIN is set to a value each way.
@@ -61,3 +61,10 @@ rpm:
 macos:
 	$(GENERATE) bash scripts/macos-build.sh "$(MACOS_VERSION)" "$(DIST)"
 endif
+
+# The Securl Approver app (flutter/). DRIVERS are for securl and change nothing here.
+app-macos:
+	bash scripts/app.sh macos "$(DIST)"
+
+app-apk:
+	bash scripts/app.sh android "$(DIST)"
