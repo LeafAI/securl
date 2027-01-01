@@ -83,7 +83,7 @@ class HomePage extends StatelessWidget {
     final waiting = m.waiting, missed = m.missed;
     return Scaffold(
       appBar: AppBar(title: const Text('Securl'), actions: [
-        if (canSetUp) TextButton.icon(key: const Key('set-up'), icon: const Icon(Icons.settings_suggest), onPressed: () => _setUp(context), label: const Text('Set up securl')),
+        if (canSetUp) TextButton.icon(key: const Key('set-up'), icon: const Icon(Icons.settings_suggest), onPressed: () => _setUp(context), label: const Text('Machines')),
         IconButton(key: const Key('proxy'), tooltip: 'Proxy', icon: Icon(m.proxy.isEmpty ? Icons.public : Icons.vpn_lock), onPressed: () => showDialog<void>(context: context, builder: (_) => ProxyDialog(m))),
         IconButton(key: const Key('pair'), tooltip: 'Pair a computer', icon: const Icon(Icons.add_link), onPressed: () => _pair(context)),
       ]),

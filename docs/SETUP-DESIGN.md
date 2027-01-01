@@ -40,7 +40,8 @@ of securl, and shows the plan. ssh runs with the person's own settings, and an u
 | This Mac | the package; macOS asks for an administrator |
 | Linux over SSH | the binary in `~/.local/bin` and a service of that user, so no sudo; or a DEB/RPM file with sudo, in the terminal window |
 
-The app brings securl for these machines with it, built from the same commit, and downloads nothing. The person can choose a package file instead, for a build with private drivers. A machine whose securl came from a package is updated only by a package. In an existing configuration only
+The app brings securl for these machines with it, built from the same commit, and downloads nothing. The person can choose a package file instead, for a build with private drivers. For a server it can be on this computer or already on the server, where the app lists the packages of securl in the home
+directory and in `/tmp` and also takes a path. Such a package is checked there first: it has to be securl, and for that processor. A machine whose securl came from a package is updated only by a package. In an existing configuration only
 the lines of the Zulip bot change. The terminal window shows them first, and a dated copy of the file is kept.
 
 **5. Vault.** A terminal window opens for each machine and runs one command, `securl setup join`. It makes or opens the vault, takes the Zulip settings,
@@ -57,7 +58,9 @@ already have changed them over ssh at that moment, so this trusts it no more tha
 
 ## Adding later
 
-- **Another machine:** steps 3 to 7 again, for that machine alone. The phone scans a code for it.
+- **Another machine:** the app opens at step 3 on a computer that has a vault and a bot, and asks for no account. This computer gives its channel and
+  the key of its bot to the new machine, after its person typed the passphrase of its vault in its terminal window. Its configuration stays as it is and
+  its daemon goes on running. The phone scans one code for this computer and the new machines, and takes the place of its earlier pairing.
 - **Another phone:** step 6, with a terminal window for each machine, because adding a device takes the passphrase of each vault.
 
 ## Limits

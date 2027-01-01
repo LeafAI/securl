@@ -126,9 +126,15 @@ func TestTwoMachinesFromNothing(t *testing.T) {
 	// A machine keeps the name that its person gave it.
 	os.MkdirAll(filepath.Join(thereHome, "cfg/securl"), 0o700)
 	os.WriteFile(filepath.Join(thereHome, "cfg/securl/config.yaml"), []byte("identity: my-server\n"), 0o600)
+	thirdHome, thirdEnv := home(t, nil)
 	srv := sshtest.Start(t, "SetEnv "+strings.Join(thereEnv, " "))
+	srv3 := sshtest.Start(t, "SetEnv "+strings.Join(thirdEnv, " "))
 	conf := filepath.Join(files, "ssh_config")
-	os.WriteFile(conf, fmt.Appendf(nil, "Host server\n  HostName 127.0.0.1\n  Port %d\n  User %s\n  IdentityFile %s\n  StrictHostKeyChecking no\n  UserKnownHostsFile /dev/null\n  LogLevel ERROR\n", srv.Port, srv.User, srv.Key), 0o600)
+	hosts := ""
+	for name, h := range map[string]*sshtest.Server{"server": srv, "third": srv3} {
+		hosts += fmt.Sprintf("Host "+name+"\n  HostName 127.0.0.1\n  Port %d\n  User %s\n  IdentityFile %s\n  StrictHostKeyChecking no\n  UserKnownHostsFile /dev/null\n  LogLevel ERROR\n", h.Port, h.User, h.Key)
+	}
+	os.WriteFile(conf, []byte(hosts), 0o600)
 	os.WriteFile(filepath.Join(hereHome, "fake", "ssh"), []byte("#!/bin/sh\nexec /usr/bin/ssh -F "+conf+" \"$@\"\n"), 0o755)
 	t.Setenv("PATH", filepath.Join(hereHome, "fake")+":"+os.Getenv("PATH"))
 
@@ -167,7 +173,7 @@ func TestTwoMachinesFromNothing(t *testing.T) {
 		}}
 	digits := make(chan string, 2)
 	hc := &http.Client{Transport: chat}
-	err = s.Start(ctx, []setup.Choice{{}, {Host: "server"}}, func(e setup.Event) {
+	show := func(e setup.Event) {
 		t.Logf("%s %s", e.Step, e.Host)
 		switch e.Step {
 		case "code":
@@ -175,7 +181,8 @@ func TestTwoMachinesFromNothing(t *testing.T) {
 		case "digits":
 			digits <- e.Text
 		}
-	})
+	}
+	err = s.Start(ctx, []setup.Choice{{}, {Host: "server"}}, show)
 	if err != nil {
 		cancel()
 	}
@@ -193,10 +200,33 @@ func TestTwoMachinesFromNothing(t *testing.T) {
 		t.Errorf("the digits differ: %q %q", a, b)
 	}
 
+	// Another machine later: nothing is given but the passphrases, and this computer stays as it is.
+	configHere := filepath.Join(hereHome, "cfg/securl/config.yaml")
+	before, _ := os.ReadFile(configHere)
+	pidBefore, _ := os.ReadFile(filepath.Join(hereHome, "pid"))
+	more := s
+	more.Settings, more.Own = setup.Settings{}, true
+	if err = more.Start(ctx, []setup.Choice{{}, {Host: "third"}}, show); err != nil {
+		cancel()
+	}
+	windows.Wait()
+	t.Logf("window here:\n%s\nwindow third:\n%s", screens["this computer"], screens["third"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, b := <-digits, <-digits; a != b || len(a) != 6 {
+		t.Errorf("the digits differ: %q %q", a, b)
+	}
+	after, _ := os.ReadFile(configHere)
+	pidAfter, _ := os.ReadFile(filepath.Join(hereHome, "pid"))
+	if string(after) != string(before) || string(pidAfter) != string(pidBefore) {
+		t.Error("the configuration of this computer changed, or its daemon was started anew")
+	}
+
 	for name, m := range map[string]struct {
 		home string
 		env  []string
-	}{"here": {hereHome, hereEnv}, "server": {thereHome, thereEnv}} {
+	}{"here": {hereHome, hereEnv}, "server": {thereHome, thereEnv}, "third": {thirdHome, thirdEnv}} {
 		run := func(args ...string) string {
 			c := exec.Command(filepath.Join(m.home, ".local/bin/securl"), args...)
 			c.Env = m.env

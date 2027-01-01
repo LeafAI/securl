@@ -83,7 +83,7 @@ func TestTheAppReachesZulipThroughTheProxy(t *testing.T) {
 		}
 	}
 	a.keep(joinSettings)
-	if err := a.start([]Choice{{Proxy: "ftp://x:1"}}); err == nil || !strings.Contains(err.Error(), "this computer") {
+	if err := a.start([]Choice{{Proxy: "ftp://x:1"}}, false); err == nil || !strings.Contains(err.Error(), "this computer") {
 		t.Error(err)
 	}
 }

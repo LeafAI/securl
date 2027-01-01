@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'main.dart';
 import 'model.dart';
+import 'remote_package.dart';
 
 /// Only a Mac can set machines up for now.
 bool get canSetUp => Platform.isMacOS;
@@ -23,6 +24,7 @@ class Machine {
   final String host; // '' is this computer
   final proxy = TextEditingController();
   String? package, trouble;
+  bool remote = false; // the package is a file of that machine
   List<String>? plan;
   bool looking = false;
   String get name => host.isEmpty ? 'This computer' : host;
@@ -48,6 +50,10 @@ enum _Step { zulip, machines, run }
 class _SetupPageState extends State<SetupPage> {
   var _step = _Step.zulip;
   bool _busy = false, _ownBot = false;
+
+  /// What this computer is set up with already, and whether the other machines get the same.
+  String _mySite = '', _myBot = '';
+  bool _mine = false;
   String? _error;
 
   final _text = <String, TextEditingController>{};
@@ -69,6 +75,12 @@ class _SetupPageState extends State<SetupPage> {
   void initState() {
     super.initState();
     _field('proxy').text = widget.proxy;
+    _try(() async {
+      final out = await widget.core.call('setup.own');
+      _mySite = out['site'] as String? ?? '';
+      _myBot = out['email'] as String? ?? '';
+      if (_mySite.isNotEmpty) await _useMine();
+    });
   }
 
   @override
@@ -99,6 +111,15 @@ class _SetupPageState extends State<SetupPage> {
     if (mounted) setState(() => _busy = false);
   }
 
+  Future<void> _useMine() async {
+    await _findHosts();
+    _mine = true;
+    _step = _Step.machines;
+  }
+
+  Future<void> _findHosts() async =>
+      _hosts = [for (final h in (await widget.core.call('setup.hosts'))['hosts'] as List? ?? []) h as String];
+
   Future<void> _connect() => _try(() async {
         String v(String n) => _field(n).text.trim();
         var site = v('site');
@@ -123,7 +144,8 @@ class _SetupPageState extends State<SetupPage> {
         _machines.first.proxy.text = proxy;
         _channel = out['channel'] as String;
         _bot = out['email'] as String;
-        _hosts = [for (final h in (await widget.core.call('setup.hosts'))['hosts'] as List? ?? []) h as String];
+        await _findHosts();
+        _mine = false;
         _step = _Step.machines;
       });
 
@@ -133,7 +155,7 @@ class _SetupPageState extends State<SetupPage> {
       m.trouble = m.plan = null;
     });
     try {
-      final out = await widget.core.call('setup.probe', {'host': m.host, 'package': m.package ?? ''});
+      final out = await widget.core.call('setup.probe', {'host': m.host, 'package': m.package ?? '', 'remote': m.remote});
       m.plan = [for (final p in out['plan'] as List? ?? []) p as String];
     } catch (e) {
       m.trouble = describe(e);
@@ -146,16 +168,20 @@ class _SetupPageState extends State<SetupPage> {
     if (on) _look(_machines.last);
   }
 
-  Future<void> _choose(Machine m) async {
-    final f = await widget.pick();
+  Future<void> _choose(Machine m, {bool remote = false}) async {
+    final f = remote ? await showDialog<String>(context: context, builder: (_) => RemotePackageDialog(widget.core, m.host)) : await widget.pick();
     if (f == null || !mounted) return;
-    setState(() => m.package = f);
+    setState(() {
+      m.package = f;
+      m.remote = remote;
+    });
     if (m.host.isNotEmpty) await _look(m);
   }
 
   Future<void> _start() => _try(() async {
         await widget.core.call('setup.start', {
-          'machines': [for (final m in _machines) {'host': m.host, 'package': m.package ?? '', 'proxy': proxyAddress(m.proxy.text)}]
+          'own': _mine,
+          'machines': [for (final m in _machines) {'host': m.host, 'package': m.package ?? '', 'remote': m.remote, 'proxy': proxyAddress(m.proxy.text)}]
         });
         _said.clear();
         _digits = null;
@@ -217,6 +243,10 @@ class _SetupPageState extends State<SetupPage> {
 
   List<Widget> _zulip() => [
         _h('1. A private channel in Zulip'),
+        if (_mySite.isNotEmpty) ...[
+          OutlinedButton(onPressed: _busy ? null : () => _try(_useMine), child: const Text('Keep the Zulip bot of this computer')),
+          const SizedBox(height: 16),
+        ],
         const Text('securl asks you for approvals through Zulip, a chat service. Everything it sends there is encrypted for your phone.'),
         const SizedBox(height: 16),
         OutlinedButton(
@@ -244,8 +274,17 @@ class _SetupPageState extends State<SetupPage> {
       ];
 
   List<Widget> _choice() => [
-        _h('2. Your machines'),
-        Text('The bot $_bot works in the private channel "$_channel".'),
+        _h(_mine ? 'Add machines' : '2. Your machines'),
+        if (_mine) ...[
+          Text('This computer is set up with the bot $_myBot at $_mySite. The machines that you tick get the same, so you need no account here.'),
+          const SizedBox(height: 8),
+          const Text('Your phone scans one more code, which is for this computer and the new machines together.'),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(key: const Key('setup-other-bot'), onPressed: () => setState(() => _step = _Step.zulip), child: const Text('Use another Zulip bot instead')),
+          ),
+        ] else
+          Text('The bot $_bot works in the private channel "$_channel".'),
         const SizedBox(height: 16),
         _tile(_machines.first),
         for (final h in _hosts) _tile(_machines.where((m) => m.host == h).firstOrNull ?? Machine(h)),
@@ -256,13 +295,17 @@ class _SetupPageState extends State<SetupPage> {
         FilledButton(
           key: const Key('setup-start'),
           onPressed: _busy || _machines.any((m) => !m.ready) ? null : _start,
-          child: Text('Set up ${_machines.length == 1 ? 'this computer' : '${_machines.length} machines'}'),
+          child: Text(_mine
+              ? (_machines.length == 1 ? 'Pair a phone with this computer' : 'Add ${_machines.length - 1 == 1 ? _machines.last.name : '${_machines.length - 1} machines'}')
+              : 'Set up ${_machines.length == 1 ? 'this computer' : '${_machines.length} machines'}'),
         ),
       ];
 
   Widget _tile(Machine m) {
     final on = _machines.contains(m);
-    final plan = m.host.isEmpty
+    final plan = m.host.isEmpty && _mine && m.package == null
+        ? ['nothing is installed or changed; you type the passphrase of its vault once']
+        : m.host.isEmpty
         ? ['install securl for everybody on this Mac, which asks for your password in the terminal window', 'start its daemon']
         : m.plan;
     return Card(
@@ -283,16 +326,18 @@ class _SetupPageState extends State<SetupPage> {
                 if (m.looking) const LinearProgressIndicator(),
                 if (m.trouble != null) Text(m.trouble!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
                 for (final p in plan ?? const <String>[]) Text('•  $p'),
-                TextField(
+                if (!(_mine && m.host.isEmpty)) TextField(
                   key: Key('machine-proxy-${m.host}'),
                   controller: m.proxy,
                   autocorrect: false,
                   enableSuggestions: false,
                   decoration: InputDecoration(labelText: 'Proxy for Zulip on ${m.host.isEmpty ? 'this computer' : m.host} (optional)', hintText: 'empty: keep what it has'),
                 ),
-                if (m.package != null) Text('Package: ${m.package!.split('/').last}'),
-                Row(children: [
-                  TextButton(onPressed: m.looking ? null : () => _choose(m), child: const Text('Use another package...')),
+                if (m.package != null) Text('Package: ${m.package!.split('/').last}, on ${m.remote ? m.host : 'this computer'}'),
+                Wrap(children: [
+                  TextButton(onPressed: m.looking ? null : () => _choose(m), child: Text(m.host.isEmpty ? 'Use another package...' : 'Package on this computer...')),
+                  if (m.host.isNotEmpty)
+                    TextButton(key: Key('remote-package-${m.host}'), onPressed: m.looking ? null : () => _choose(m, remote: true), child: Text('Package on ${m.host}...')),
                   if (m.host.isNotEmpty) TextButton(onPressed: m.looking ? null : () => _look(m), child: const Text('Look again')),
                 ]),
               ]),

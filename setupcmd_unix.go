@@ -64,7 +64,8 @@ func runSetup(args []string) int {
 			s, _ := in.ReadString('\n')
 			return strings.EqualFold(strings.TrimSpace(s), "y")
 		},
-		Start: func(ctx context.Context, pass string) error { return startAndUnlock(ctx, path, pass) }}
+		Start: func(ctx context.Context, pass string) error { return startAndUnlock(ctx, path, pass) },
+		Open:  func(ctx context.Context, pass string) error { return openDaemon(ctx, path, pass) }}
 	cfg, err := config.Load(path)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "securl setup: config: %v\n", err)
@@ -101,13 +102,18 @@ func runSetup(args []string) int {
 	return 0
 }
 
-// startAndUnlock starts the daemon of this user anew and opens its vault, over the socket, with the passphrase that was just typed.
+// startAndUnlock starts the daemon of this user anew and opens its vault with the passphrase that was just typed.
 func startAndUnlock(ctx context.Context, path, pass string) error {
-	cfg, err := config.Load(path)
-	if err != nil {
+	if err := setup.RestartDaemon(ctx); err != nil {
 		return err
 	}
-	if err := setup.RestartDaemon(ctx); err != nil {
+	return openDaemon(ctx, path, pass)
+}
+
+// openDaemon opens the vault of the daemon of this user over its socket. A daemon that is starting is waited for.
+func openDaemon(ctx context.Context, path, pass string) error {
+	cfg, err := config.Load(path)
+	if err != nil {
 		return err
 	}
 	sock := climode.SocketPath(climode.Env{Config: cfg})
