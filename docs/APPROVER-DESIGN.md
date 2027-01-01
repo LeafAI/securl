@@ -1,4 +1,4 @@
-# Securl Approver: design
+# The Securl app: design
 
 Status: built for Android, iOS and macOS. Windows, Linux and the web are not.
 

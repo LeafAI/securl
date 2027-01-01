@@ -3,8 +3,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:securl_approver/main.dart';
-import 'package:securl_approver/model.dart';
+import 'package:securl_app/main.dart';
+import 'package:securl_app/model.dart';
 import 'package:securl_core/securl_core.dart';
 
 /// The library and the secure storage, without a device.

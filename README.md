@@ -8,7 +8,7 @@ Secrets are kept in an encrypted vault. One daemon per user holds it; it starts 
 in a terminal (`securl unlock`). The command line and MCP clients all use that daemon. The agent then uses a site through `request`: securl adds the credentials to the request and removes
 them from the answer, so the agent never holds a cookie, a token or a password.
 
-**The easy way, on a Mac:** install the [Securl Approver app](flutter/README.md) and choose "Set up securl". It makes the Zulip bot, installs
+**The easy way, on a Mac:** install the [Securl app](flutter/README.md) and choose "Set up securl". It makes the Zulip bot, installs
 securl on the Mac and on your Linux servers, and pairs your phone. On one machine without a desktop, `securl setup` does the same in the
 terminal. [How it works](docs/SETUP-DESIGN.md). The rest of this page does it by hand.
 
@@ -123,7 +123,7 @@ The package installs `/usr/local/bin/securl` and sets up the per-user launch age
 the daemon locked. Locally built packages are unsigned; macOS may require explicit approval in System Settings
 before opening them.
 
-`make app-macos` and `make app-apk` build the [Securl Approver app](flutter/README.md) for macOS and Android instead.
+`make app-macos` and `make app-apk` build the [Securl app](flutter/README.md) for macOS and Android instead.
 
 ## SSH keys
 
@@ -339,7 +339,7 @@ See [the operating guide](docs/OPERATING.md#zulip-direct-messages) for setup and
 
 ## Answer in an app instead of on a page
 
-The **Securl Approver** app (`flutter/`, for Android, iOS and macOS) answers requests on your own device. securl signs each request and encrypts
+The **Securl** app (`flutter/`, for Android, iOS and macOS) answers requests on your own device. securl signs each request and encrypts
 it to each registered device (ML-KEM-768 with X25519); the app signs the answer after a fingerprint, a face or the screen lock. Both only
 make outgoing requests to Zulip, which sees times and sizes and no names, reasons or answers.
 

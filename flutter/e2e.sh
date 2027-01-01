@@ -8,5 +8,5 @@ case "$1" in
   emulator-*) export SECURL_E2E_URL=http://10.0.2.2:18765; flutter/golib/build.sh android ;;
   *) flutter/golib/build.sh apple ;;
 esac
-trap 'pkill -f "$PWD/flutter/build/macos/Build/Products/Debug/Securl Approver.app" || true' EXIT
+trap 'pkill -f "$PWD/flutter/build/macos/Build/Products/Debug/Securl.app" || true' EXIT
 go test -tags securl_e2e ./internal/approverapp/e2e -count=1 -v -timeout 30m

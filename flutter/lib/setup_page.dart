@@ -293,7 +293,7 @@ class _SetupPageState extends State<SetupPage> {
           ListTile(dense: true, leading: Icon(icon), title: Text('${(e['host'] as String?) ?? 'This computer'}: $words')),
       if (_code != null) ...[
         const SizedBox(height: 16),
-        const Text('On your phone, open Securl Approver, choose "Pair a computer" and scan this. Let nobody photograph it.'),
+        const Text('On your phone, open Securl, choose "Pair a computer" and scan this. Let nobody photograph it.'),
         const SizedBox(height: 16),
         Center(child: Container(color: Colors.white, padding: const EdgeInsets.all(12), child: Image.memory(_code!, key: const Key('setup-code'), width: 320, filterQuality: FilterQuality.none))),
       ],

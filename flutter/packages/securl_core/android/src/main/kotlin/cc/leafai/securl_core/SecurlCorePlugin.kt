@@ -170,7 +170,7 @@ class SecurlCorePlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activit
                     work.execute { try { then(r.cryptoObject!!) } catch (e: Throwable) { fail(e) } }
                 }
             })
-            val info = BiometricPrompt.PromptInfo.Builder().setTitle("Securl Approver").setSubtitle(reason)
+            val info = BiometricPrompt.PromptInfo.Builder().setTitle("Securl").setSubtitle(reason)
                 .setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL).build()
             p.authenticate(info, crypto)
         }

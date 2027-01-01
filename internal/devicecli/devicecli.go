@@ -37,7 +37,7 @@ type Env struct {
 
 const usage = `usage: securl device <command>
 
-  add [--channel <channel>] [--text]   show a code for the Securl Approver app to scan, and register that device
+  add [--channel <channel>] [--text]   show a code for the Securl app to scan, and register that device
   list                                 the registered devices
   remove <id>                          forget a device
 
@@ -182,7 +182,7 @@ func pair(ctx context.Context, e *Env, reg *devicehub.Registry, forApp device.Ch
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(e.Err, "%s\nScan this with the Securl Approver app within %.0f minutes. It holds the key of the app's bot: let nobody photograph it.\n", picture, device.OfferTTL.Minutes())
+			fmt.Fprintf(e.Err, "%s\nScan this with the Securl app within %.0f minutes. It holds the key of the app's bot: let nobody photograph it.\n", picture, device.OfferTTL.Minutes())
 			if text {
 				fmt.Fprintf(e.Err, "\nOr paste this into the app:\n%s\n", o.Code())
 			}

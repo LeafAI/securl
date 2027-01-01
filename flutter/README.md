@@ -1,4 +1,4 @@
-# Securl Approver
+# The Securl app
 
 Answers the requests of securl on your own device: Android 11 or later, iOS 15 or later, macOS 13 or later. How it works is in
 [`docs/APPROVER-DESIGN.md`](../docs/APPROVER-DESIGN.md), how to pair it in [`docs/OPERATING.md`](../docs/OPERATING.md#devices).
@@ -11,8 +11,8 @@ that needs. The app runs without the sandbox of macOS, because it opens terminal
 You need Go, Flutter, and Xcode or the Android SDK with an NDK. From the root of the repository:
 
 ```
-make app-macos                           # dist/securl-approver_macos.pkg
-make app-apk                             # dist/securl-approver.apk
+make app-macos                           # dist/securl-app_macos.pkg
+make app-apk                             # dist/securl-app.apk
 ```
 
 `DIST` names another directory. For an iPhone, or to work on the app, build the parts yourself:

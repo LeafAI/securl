@@ -57,7 +57,7 @@ class _ApproverAppState extends State<ApproverApp> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'Securl Approver',
+        title: 'Securl',
         navigatorKey: _nav,
         debugShowCheckedModeBanner: false,
         theme: _theme(Brightness.light),
@@ -82,7 +82,7 @@ class HomePage extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final waiting = m.waiting, missed = m.missed;
     return Scaffold(
-      appBar: AppBar(title: const Text('Securl Approver'), actions: [
+      appBar: AppBar(title: const Text('Securl'), actions: [
         if (canSetUp) TextButton.icon(key: const Key('set-up'), icon: const Icon(Icons.settings_suggest), onPressed: () => _setUp(context), label: const Text('Set up securl')),
         IconButton(key: const Key('pair'), tooltip: 'Pair a computer', icon: const Icon(Icons.add_link), onPressed: () => _pair(context)),
       ]),

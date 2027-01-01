@@ -640,12 +640,12 @@ is there for the next. `securl daemon status` says whether one runs. Every comma
 
 ### Setup
 
-`securl setup` sets one machine up in the user's own terminal, and the Securl Approver app on a Mac does it for several. Both ask for secrets:
+`securl setup` sets one machine up in the user's own terminal, and the Securl app on a Mac does it for several. Both ask for secrets:
 you cannot run them. Suggest them when securl is not configured at all.
 
 ### Devices
 
-`securl device add|list|remove` registers the Securl Approver app on the user's phone or computer. Each takes the vault passphrase in the user's
+`securl device add|list|remove` registers the Securl app on the user's phone or computer. Each takes the vault passphrase in the user's
 own terminal: you cannot run them. While a device is registered there are no links: a `pending` answer means that the request is in the
 user's app, so tell them to look there, and never look for a link or send one.
 

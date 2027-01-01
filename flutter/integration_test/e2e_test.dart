@@ -7,8 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:pointycastle/export.dart';
-import 'package:securl_approver/main.dart';
-import 'package:securl_approver/model.dart';
+import 'package:securl_app/main.dart';
+import 'package:securl_app/model.dart';
 import 'package:securl_core/securl_core.dart';
 
 /// The real library, with keys that need no finger: nobody is there to show one.
@@ -102,7 +102,7 @@ void main() {
     await t.pumpWidget(ApproverApp(m));
     // ignore: avoid_print
     print('E2E READY');
-    await shown(find.text('Securl Approver'));
+    await shown(find.text('Securl'));
     var code = '';
     await until('a pairing code', () async => (code = (await state())['code'] as String).isNotEmpty);
     await tap(find.byKey(const Key('pair-first')));
