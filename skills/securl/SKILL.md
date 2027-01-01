@@ -325,6 +325,67 @@ Optional hardening: `securl config totp init` makes two authenticator codes. The
 address in the protected link until the user types it; the sealing code (30 s) is mixed into the key that seals what is
 typed. 1Password supports periods up to 10 minutes. Check with `securl config totp status`.
 
+### Approve on your own device (desktop, iPhone, Android)
+
+The person can answer requests in the Securl app instead of on a web page. It needs a Zulip organization; requests are encrypted to each
+registered device. **Everything here is the user's to run**: it takes vault passphrases in their own terminal. Give them these steps.
+The apps are not published yet, so they are built from a checkout of securl, with Go and Flutter installed.
+
+**1. Desktop first (macOS).** It sets up this Mac, Linux machines over SSH, and the devices.
+
+```
+make app-macos        # needs Xcode; builds dist/securl-app_macos.pkg
+```
+
+Install the package, open Securl and press **Machines** ("Set up securl on this Mac and your servers" on a new install). A Mac that already
+has a vault and a Zulip bot goes straight to the machines; otherwise the app asks for the Zulip address, email and password once and makes
+a bot and a private channel. Tick the machines, and under "Where do you want to approve requests?" tick **On a phone**, **On this Mac** or
+both. A terminal window opens for each machine: type the vault passphrase there (the app never asks for it), compare the six digits, answer
+`y`, then approve the test requests. A server whose securl came from a `.rpm` or `.deb` package needs a newer package chosen for it, from
+this Mac or from the server. A proxy for reaching Zulip can be given per machine.
+
+The Mac app receives requests only while it is open and shows no notification of its own. There is no desktop app for Linux or Windows
+yet: on Linux run `securl setup` in a terminal. Windows has no daemon.
+
+**2. Android (11 or later, 64-bit).**
+
+```
+make app-apk          # needs the Android SDK and an NDK; builds dist/securl-app.apk
+adb install dist/securl-app.apk
+```
+
+Or copy the APK to the phone and open it. The phone needs a screen lock.
+
+**3. iPhone (iOS 15 or later).** There is no package to download; Xcode installs it over a cable.
+
+- On the iPhone: a passcode, and Settings, Privacy & Security, **Developer Mode**.
+- In Xcode: add an Apple ID under Settings, Accounts. Open `flutter/ios/Runner.xcworkspace`, Runner target, Signing & Capabilities, choose
+  the Team (a free "Personal Team" works). If the bundle identifier is taken, change it. Do not commit these local changes.
+- Then:
+
+```
+flutter/golib/build.sh apple
+cd flutter
+flutter devices                     # the id of the iPhone
+flutter run --release -d <id>       # press d to leave it installed
+```
+
+  If iOS refuses to open it, trust the certificate under Settings, General, VPN & Device Management. With a free Apple ID the app stops
+  opening after 7 days: run the last command again.
+
+**Pair the phone** (Android or iPhone). In the desktop app, tick **On a phone** and scan the one code: it pairs every ticked machine. Without
+the desktop app, run this on **each** machine that should reach the phone, then in the phone app choose **Pair a computer** and scan:
+
+```
+securl device add                   # --channel <private channel> the first time, if zulip_links has no answers channel
+```
+
+To pair a Mac app by hand, use `securl device add --text` and paste the code under "Pairing code". The code holds the key of the Zulip bot:
+nobody else may see it, and it must never be pasted into a chat. It is valid for 5 minutes.
+
+Afterwards: install the Zulip app on the phone for alerts; set a proxy with the globe button in the app if the device cannot reach Zulip
+directly; `securl device list` and `securl device remove <id>` manage devices. While any device is registered securl sends no link.
+
 ## 4. Use it: the order of tool calls
 
 The server starts **locked**. Follow this order and do not skip a step.
@@ -641,7 +702,8 @@ is there for the next. `securl daemon status` says whether one runs. Every comma
 ### Setup
 
 `securl setup` sets one machine up in the user's own terminal, and the Securl app on a Mac does it for several. Both ask for secrets:
-you cannot run them. Suggest them when securl is not configured at all.
+you cannot run them. Suggest them when securl is not configured at all; the steps for each kind of device are under "Approve on your own
+device" in section 3.
 
 ### Devices
 
