@@ -474,7 +474,7 @@ func Run(ctx context.Context, d site.Driver, base *url.URL, ask site.Asker, hc *
 		if errors.As(err, &said) {
 			log.Printf("securl: login to %s failed: %s", base.Host, said.Explain())
 		}
-		for _, kind := range []error{site.ErrBadCredentials, site.ErrUnreachable, site.ErrLoginRejected} {
+		for _, kind := range []error{site.ErrBrowserCheck, site.ErrBadCredentials, site.ErrUnreachable, site.ErrLoginRejected} {
 			if errors.Is(err, kind) {
 				return nil, fmt.Errorf("%w: protected credential login failed", kind)
 			}

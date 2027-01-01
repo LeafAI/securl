@@ -3,8 +3,10 @@ package setup
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/LeafAI/securl/internal/config"
@@ -98,5 +100,42 @@ func TestWhyThisComputerCannotLendItsChannel(t *testing.T) {
 	two.Channel.Answers = "another/securl answers"
 	if _, err := ownSettings(z, two, nil); err == nil || !strings.Contains(err.Error(), "another for answers") {
 		t.Error(err)
+	}
+}
+
+func TestTheAppPairsItsOwnComputerInTheSameSetup(t *testing.T) {
+	chat := &chatfake.Server{}
+	mac, _ := configured(t, chat, "securl-abc")
+	mac.Confirm = func(q string) bool { return !strings.Contains(q, "registered already") }
+	server := newBox(t, "server", chat)
+	var mu sync.Mutex
+	var seen []string
+	err, joins := runBy(t, chat, func(conns []Conn, show func(Progress)) error {
+		return GatherOwn(nil, conns, show, phoneRound, appRound)
+	}, func(p Progress) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case p.Paired:
+			seen = append(seen, "paired")
+		case p.Code != "":
+			seen = append(seen, fmt.Sprint("code ", p.App))
+		}
+	}, mac, server)
+	if err != nil || errors.Join(joins...) != nil {
+		t.Fatalf("%v, %v", err, joins)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if got := strings.Join(seen, ", "); got != "code false, code true, paired" {
+		t.Error(got)
+	}
+	here, _ := mac.registry(t)
+	there, _ := server.registry(t)
+	if len(here.Devices) != 2 || len(there.Devices) != 2 {
+		t.Errorf("%d and %d devices", len(here.Devices), len(there.Devices))
+	}
+	if err := (&App{}).start([]Choice{{}}, true, "app", "app"); err == nil {
+		t.Error("two rounds of one kind")
 	}
 }

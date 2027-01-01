@@ -225,7 +225,11 @@ func get(ctx context.Context, c *http.Client, base *url.URL, path string) (strin
 	if err != nil {
 		return "", fmt.Errorf("%w: %v", site.ErrUnreachable, err)
 	}
-	return site.ReadBody(resp), nil
+	body := site.ReadBody(resp)
+	if resp.Header.Get("cf-mitigated") == "challenge" { // Cloudflare's own mark
+		return "", site.ErrBrowserCheck
+	}
+	return body, nil
 }
 
 func post(ctx context.Context, c *http.Client, base *url.URL, path string, form url.Values) (body, finalPath string, err error) {

@@ -20,6 +20,9 @@ var (
 	ErrUnreachable    = errors.New("site unreachable")
 )
 
+// ErrBrowserCheck is a site that lets only a browser get as far as its sign-in page. Nothing that the person typed has reached it.
+var ErrBrowserCheck = fmt.Errorf("%w: it asks for a check that only a browser can pass, so securl cannot sign in there (your account was not sent)", ErrLoginRejected)
+
 // Unreachable marks a failure to ask a site at all (the connection was refused, timed out or could not be made) as
 // ErrUnreachable, keeping what the transport said. A session probe that returns it tells the cache that nothing was learned
 // about the session, so the session is kept; a probe that returns anything else means the site was asked and refused.

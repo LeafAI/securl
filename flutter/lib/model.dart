@@ -86,6 +86,9 @@ class Approver extends ChangeNotifier {
 
   /// How this device reaches the channel; empty: directly. It can hold a password, so it is kept with the keys.
   String proxy = '';
+
+  /// A setup is going on in the terminal windows, so the app must not lock itself meanwhile, which would stop it.
+  bool settingUp = false;
   final Map<String, Request> _requests = {};
   final Set<String> _over = {};
   Timer? _timer;

@@ -37,6 +37,7 @@ type message struct {
 	Digits   string        `json:"digits,omitempty"` // lead: what both screens show
 	Grant    *device.Grant `json:"grant,omitempty"`  // lead: the person confirmed; app to a peer: that
 	Done     bool          `json:"done,omitempty"`   // machine: everything is in place and a test request was answered
+	Rounds   []string      `json:"rounds,omitempty"` // app: what is paired, one code each (none: a phone)
 }
 
 // Conn is a connection between the app and a machine.
@@ -192,12 +193,7 @@ func (m Machine) join(ctx context.Context, w *wire) error {
 	if err != nil {
 		return err
 	}
-	var d device.Device
-	if next.Lead {
-		d, err = m.lead(ctx, w, c, reg, next.Peers)
-	} else {
-		d, err = m.follow(w, c, next)
-	}
+	devices, err := m.pairAll(ctx, w, c, reg, next)
 	if err != nil {
 		return err
 	}
@@ -205,7 +201,11 @@ func (m Machine) join(ctx context.Context, w *wire) error {
 	if err := v.Put(config.ZulipLinkKeyName, []byte(s.Key)); err != nil {
 		return err
 	}
-	if reg, _ = reg.Without(d.ID); reg.With(d).Save(v) != nil {
+	for _, d := range devices {
+		reg, _ = reg.Without(d.ID)
+		reg = reg.With(d)
+	}
+	if reg.Save(v) != nil {
 		return errors.New("the device could not be saved in the vault")
 	}
 	if err := m.keepCopy(); err != nil {
@@ -214,16 +214,16 @@ func (m Machine) join(ctx context.Context, w *wire) error {
 	if err := ed.Save(); err != nil {
 		return err
 	}
-	m.say("%q is registered. Starting securl...", d.Name)
+	m.say("%s registered. Starting securl...", names(devices))
 	if err := m.Start(ctx, pass); err != nil {
 		return fmt.Errorf("starting the daemon: %w", err)
 	}
-	return m.try(ctx, w, reg.With(d))
+	return m.try(ctx, w, reg)
 }
 
 // try sends a test request to the devices, which ends the setup of this machine.
 func (m Machine) try(ctx context.Context, w *wire, reg *devicehub.Registry) error {
-	m.say("Sent a test request to your phone: approve it there.")
+	m.say("Sent a test request: approve it on your phone, or in the app on this Mac.")
 	asker := devicehub.Asker{Registry: reg, HTTP: m.HTTP, Every: m.Every}
 	if _, _, err := asker.Ask(ctx, device.Request{Host: m.Host, Title: "Test of " + m.Host, Mode: "test", Round: 1,
 		Detail: "securl is set up on this machine. Approving or rejecting this changes nothing."}, m.TestTTL); err != nil {
@@ -387,10 +387,60 @@ func (m Machine) unlock(v *vault.Vault) (string, error) {
 	return "", errors.New("no passphrase was chosen")
 }
 
-func (m Machine) lead(ctx context.Context, w *wire, c *device.Computer, reg *devicehub.Registry, peers []device.Peer) (device.Device, error) {
+// appRound is a code that the desktop app pairs itself with. The other kind is shown to a phone.
+const appRound, phoneRound = "app", "phone"
+
+func rounds(r []string) []string {
+	if len(r) == 0 {
+		return []string{phoneRound}
+	}
+	return r
+}
+
+func names(devices []device.Device) string {
+	var n []string
+	for _, d := range devices {
+		n = append(n, fmt.Sprintf("%q", d.Name))
+	}
+	if len(n) == 1 {
+		return n[0] + " is"
+	}
+	return strings.Join(n, " and ") + " are"
+}
+
+// pairAll takes part in the pairing of every device of this setup. The first machine shows the codes, and the others follow it.
+func (m Machine) pairAll(ctx context.Context, w *wire, c *device.Computer, reg *devicehub.Registry, next message) ([]device.Device, error) {
+	var out []device.Device
+	lead := next.Lead
+	for i, kind := range rounds(next.Rounds) {
+		var d device.Device
+		var err error
+		if lead {
+			d, err = m.lead(ctx, w, c, reg, next.Peers, kind)
+		} else {
+			if i > 0 {
+				if next, err = w.next(); err != nil {
+					return nil, err
+				}
+			}
+			d, err = m.follow(w, c, next)
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, nil
+}
+
+func (m Machine) lead(ctx context.Context, w *wire, c *device.Computer, reg *devicehub.Registry, peers []device.Peer, kind string) (device.Device, error) {
 	p := devicehub.Pairing{Registry: reg, ForApp: reg.Channel, Host: m.Host, Peers: peers, HTTP: m.HTTP, Every: m.Every,
 		Show: func(o device.Offer) error {
-			m.say("Scan the code in the desktop app with your phone.")
+			if kind == appRound {
+				m.say("The desktop app is pairing this computer...")
+			} else {
+				m.say("Scan the code in the desktop app with your phone.")
+			}
 			return w.send(message{Code: o.Code()})
 		},
 		Trouble: func(err error) { m.say("%v; trying again", err) }}
@@ -417,7 +467,7 @@ func (m Machine) follow(w *wire, c *device.Computer, next message) (device.Devic
 	if err != nil {
 		return device.Device{}, err
 	}
-	m.say("The phone is paired from the window of %q.", o.Host)
+	m.say("The pairing is confirmed in the window of %q.", o.Host)
 	got, err := w.next()
 	if err != nil {
 		return device.Device{}, err
@@ -435,20 +485,22 @@ type Progress struct {
 	Done   bool
 	Code   string // to show as a QR code
 	Digits string
+	App    bool // the code and the digits are for the desktop app itself
+	Paired bool // the person confirmed the digits of the app
 }
 
 // Gather is the app's side: it brings the machines together under one code. The first connection is of this computer, whose window asks
 // the person to compare the digits. proxies has the proxy of each machine that needs one, in the same order. The caller closes the connections, which also ends a Gather that waits.
-func Gather(s Settings, proxies []string, conns []Conn, show func(Progress)) error {
-	return gather(&s, proxies, conns, show)
+func Gather(s Settings, proxies []string, conns []Conn, show func(Progress), pair ...string) error {
+	return gather(&s, proxies, conns, show, pair)
 }
 
 // GatherOwn is Gather with the channel that this computer has already. Its person types the passphrase of its vault, and no account.
-func GatherOwn(proxies []string, conns []Conn, show func(Progress)) error {
-	return gather(nil, proxies, conns, show)
+func GatherOwn(proxies []string, conns []Conn, show func(Progress), pair ...string) error {
+	return gather(nil, proxies, conns, show, pair)
 }
 
-func gather(s *Settings, proxies []string, conns []Conn, show func(Progress)) error {
+func gather(s *Settings, proxies []string, conns []Conn, show func(Progress), pair []string) error {
 	if len(conns) == 0 || len(conns) > device.MaxPeers+1 {
 		return fmt.Errorf("choose between 1 and %d machines", device.MaxPeers+1)
 	}
@@ -523,31 +575,41 @@ func gather(s *Settings, proxies []string, conns []Conn, show func(Progress)) er
 		return abort(err)
 	}
 	lead := wires[0]
-	if err := lead.send(message{Lead: true, Peers: hosts[1:]}); err != nil {
+	pair = rounds(pair)
+	if err := lead.send(message{Lead: true, Peers: hosts[1:], Rounds: pair}); err != nil {
 		return abort(err)
 	}
-	code, err := lead.next()
-	if err != nil {
-		return abort(err)
-	}
-	tell(Progress{Code: code.Code})
-	for _, w := range wires[1:] {
-		if err := w.send(message{Code: code.Code}); err != nil {
+	for _, kind := range pair {
+		app := kind == appRound
+		code, err := lead.next()
+		if err == nil && code.Code == "" {
+			err = errors.New("securl on this computer is older than this app: choose its new package")
+		}
+		if err != nil {
 			return abort(err)
 		}
-	}
-	digits, err := lead.next()
-	if err != nil {
-		return abort(err)
-	}
-	tell(Progress{Digits: digits.Digits})
-	grant, err := lead.next()
-	if err != nil {
-		return abort(err)
-	}
-	for _, w := range wires[1:] {
-		if err := w.send(message{Grant: grant.Grant}); err != nil {
+		tell(Progress{Code: code.Code, App: app})
+		for _, w := range wires[1:] {
+			if err := w.send(message{Code: code.Code, Rounds: pair}); err != nil {
+				return abort(err)
+			}
+		}
+		digits, err := lead.next()
+		if err != nil {
 			return abort(err)
+		}
+		tell(Progress{Digits: digits.Digits, App: app})
+		grant, err := lead.next()
+		if err != nil {
+			return abort(err)
+		}
+		for _, w := range wires[1:] {
+			if err := w.send(message{Grant: grant.Grant}); err != nil {
+				return abort(err)
+			}
+		}
+		if app {
+			tell(Progress{Paired: true})
 		}
 	}
 	return each(func(i int, w *wire) error {

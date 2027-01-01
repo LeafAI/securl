@@ -25,6 +25,7 @@ type Choice struct {
 type Session struct {
 	Settings Settings
 	Own      bool                                                  // go on with the channel that this computer has, instead of Settings
+	Rounds   []string                                              // what is paired (see Gather)
 	Files    string                                                // the directory of what the app brings: securl_macos.pkg, securl_linux_<arch>
 	Run      Runner                                                // ssh
 	Window   func(ctx context.Context, title, script string) error // opens a terminal window that runs a shell script
@@ -36,7 +37,7 @@ type Session struct {
 
 // Event is what the app shows while a session runs.
 type Event struct {
-	Step string `json:"step"` // installing, window, ready, code, digits, done
+	Step string `json:"step"` // installing, window, ready, code, digits, appcode, paired, done
 	Host string `json:"host,omitempty"`
 	Text string `json:"text,omitempty"` // the code, or the digits
 }
@@ -98,12 +99,17 @@ func (s Session) Start(ctx context.Context, chosen []Choice, show func(Event)) e
 	for i, c := range chosen {
 		proxies[i] = c.Proxy
 	}
-	gather := func(show func(Progress)) error { return Gather(s.Settings, proxies, conns, show) }
+	gather := func(show func(Progress)) error { return Gather(s.Settings, proxies, conns, show, s.Rounds...) }
 	if s.Own {
-		gather = func(show func(Progress)) error { return GatherOwn(proxies, conns, show) }
+		gather = func(show func(Progress)) error { return GatherOwn(proxies, conns, show, s.Rounds...) }
 	}
 	return gather(func(p Progress) {
 		switch {
+		case p.Paired:
+			show(Event{Step: "paired"})
+		case p.App && p.Code != "":
+			show(Event{Step: "appcode", Text: p.Code})
+		case p.App: // the app shows the digits that it made itself
 		case p.Code != "":
 			show(Event{Step: "code", Text: p.Code})
 		case p.Digits != "":

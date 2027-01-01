@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -178,4 +179,78 @@ void main() {
     await t.pumpAndSettle();
     expect([last()['package'], last()['remote']], ['/x/new.rpm', false]);
   });
+
+  testWidgets('this computer is paired by the setup, and keeps its keys once the digits were confirmed', (t) async {
+    for (final confirmed in [true, false]) {
+      final core = PairingSetup()..own = {'site': 'https://org.zulipchat.com', 'email': 'mine@x'};
+      final a = Approver(core, const Duration(hours: 1))..unlocked = true;
+      await t.binding.setSurfaceSize(const Size(800, 1800));
+      await t.pumpWidget(MaterialApp(key: UniqueKey(), home: SetupPage(core, approver: a)));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('on-phone')));
+      await t.pumpAndSettle();
+      expect(find.text('Pair this Mac'), findsOneWidget);
+      core.events = {'running': true, 'events': [{'step': 'appcode', 'text': 'securl-pair:x'}]};
+      await t.tap(find.byKey(const Key('setup-start')));
+      await t.pump();
+      await t.pump(const Duration(seconds: 1));
+      await t.pump();
+      expect(core.calls.firstWhere((c) => c['method'] == 'setup.start')['rounds'], ['app']);
+      expect(find.text('654 321'), findsOneWidget);
+      expect(a.computers, isEmpty, reason: 'nothing is kept before the person compared the digits');
+      if (confirmed) {
+        core.events = {'running': true, 'events': [{'step': 'paired'}]};
+        core.waiting = true;
+        await t.pump(const Duration(seconds: 1));
+        await t.pump();
+        await a.refresh();
+        await t.pump();
+        await t.tap(find.byKey(const Key('setup-request-t1')));
+        await t.pumpAndSettle();
+        expect(find.byKey(const Key('approve')), findsOneWidget, reason: 'the test request is answered without leaving the setup');
+        await t.pageBack();
+        await t.pumpAndSettle();
+      }
+      core.events = {'running': false, 'events': []};
+      await t.pump(const Duration(seconds: 1));
+      await t.pump();
+      expect(a.computers.length, confirmed ? 1 : 0);
+      expect(core.keys.length, confirmed ? 1 : 0);
+      expect(a.settingUp, isFalse);
+      a.pause();
+    }
+  });
+}
+
+class PairingSetup extends FakeSetup {
+  final keys = <String>{};
+  bool waiting = false;
+  @override
+  Future<String> protection() async => 'hardware';
+  @override
+  Future<Uint8List> makeKey(String alias) async {
+    keys.add(alias);
+    return Uint8List(4);
+  }
+
+  @override
+  Future<void> deleteKey(String alias) async => keys.remove(alias);
+  @override
+  Future<Uint8List> sign(String alias, Uint8List digest, String reason) async => Uint8List(8);
+  @override
+  Future<void> save(String value) async {}
+  @override
+  Future<void> clear() async {}
+  @override
+  Future<Json> call(String method, [Json args = const {}]) async => switch (method) {
+        'pair' => {'handle': '1', 'digest': base64Encode(Uint8List(32))},
+        'paired' => {'digits': '654321', 'pairings': [{'host': 'laptop', 'computer': 'QQ=='}]},
+        'send' => <String, dynamic>{},
+        'read' => {
+            'requests': [
+              if (waiting) {'id': 't1', 'title': 'Test of laptop', 'created': DateTime.now().millisecondsSinceEpoch ~/ 1000, 'expires': DateTime.now().millisecondsSinceEpoch ~/ 1000 + 600}
+            ]
+          },
+        _ => await super.call(method, args),
+      };
 }
