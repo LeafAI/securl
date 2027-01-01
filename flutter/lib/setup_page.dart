@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'main.dart';
 import 'model.dart';
 import 'remote_package.dart';
+import 'request_page.dart';
 
 /// Only a Mac can set machines up for now.
 bool get canSetUp => Platform.isMacOS;
@@ -33,7 +34,7 @@ class Machine {
 
 /// Zulip, then the machines, then their terminal windows and the phone.
 class SetupPage extends StatefulWidget {
-  const SetupPage(this.core, {this.pick = pickPackage, this.every = const Duration(milliseconds: 700), this.proxy = '', this.keepProxy, super.key});
+  const SetupPage(this.core, {this.pick = pickPackage, this.every = const Duration(milliseconds: 700), this.proxy = '', this.keepProxy, this.approver, super.key});
   final SecurlCore core;
   final PickFile pick;
   final Duration every;
@@ -41,6 +42,9 @@ class SetupPage extends StatefulWidget {
   /// The proxy of the app, and what keeps another one once it has worked.
   final String proxy;
   final Future<void> Function(String)? keepProxy;
+
+  /// What pairs this computer too, when the person wants to approve on it.
+  final Approver? approver;
   @override
   State<SetupPage> createState() => _SetupPageState();
 }
@@ -69,6 +73,12 @@ class _SetupPageState extends State<SetupPage> {
   String? _digits;
   bool _running = false, _started = false;
 
+  bool _onPhone = true;
+  late bool _onThis = widget.approver?.computers.isEmpty ?? false;
+  Future<Pairing?>? _pairing;
+  bool _paired = false;
+  String? _myDigits;
+
   bool get _finished => _started && !_running && _error == null;
 
   @override
@@ -90,6 +100,7 @@ class _SetupPageState extends State<SetupPage> {
       m.proxy.dispose();
     }
     if (_running) widget.core.call('setup.stop');
+    widget.approver?.settingUp = false;
     for (final c in _text.values) {
       c.clear();
       c.dispose();
@@ -181,11 +192,15 @@ class _SetupPageState extends State<SetupPage> {
   Future<void> _start() => _try(() async {
         await widget.core.call('setup.start', {
           'own': _mine,
+          'rounds': [if (_onPhone) 'phone', if (_onThis) 'app'],
           'machines': [for (final m in _machines) {'host': m.host, 'package': m.package ?? '', 'remote': m.remote, 'proxy': proxyAddress(m.proxy.text)}]
         });
         _said.clear();
-        _digits = null;
+        _digits = _myDigits = null;
         _code = null;
+        _pairing = null;
+        _paired = false;
+        widget.approver?.settingUp = true;
         _running = _started = true;
         _step = _Step.run;
         _timer?.cancel();
@@ -204,6 +219,14 @@ class _SetupPageState extends State<SetupPage> {
       for (final e in out['events'] as List? ?? []) {
         _said.add(e as Json);
         if (e['step'] == 'digits') _digits = e['text'] as String;
+        if (e['step'] == 'appcode') {
+          _digits = null;
+          _pairing = _pairThis(e['text'] as String);
+        }
+        if (e['step'] == 'paired') {
+          _paired = true;
+          _keepThis();
+        }
       }
       final p = out['picture'] as String?;
       _code = p == null ? null : base64Decode(p);
@@ -211,6 +234,42 @@ class _SetupPageState extends State<SetupPage> {
       _running = out['running'] == true;
       if (!_running) _timer?.cancel();
     });
+    if (!_running) {
+      widget.approver?.settingUp = false;
+      if (!_paired) _dropThis();
+    }
+  }
+
+  /// Answers the code for this computer as a phone would, and shows the digits that it made itself.
+  Future<Pairing?> _pairThis(String code) async {
+    try {
+      final a = widget.approver!;
+      final p = await a.pair(code, 'Mac');
+      final d = await a.digits(p);
+      if (mounted) setState(() => _myDigits = d);
+      return p;
+    } catch (e) {
+      if (mounted) setState(() => _error = 'This computer could not be paired: ${describe(e)}');
+      return null;
+    }
+  }
+
+  /// The person confirmed the digits in the terminal window, so the keys are kept.
+  Future<void> _keepThis() async {
+    final p = await _pairing;
+    if (p == null) return;
+    try {
+      await widget.approver!.keep(p);
+      if (mounted) setState(() => _myDigits = null);
+    } catch (e) {
+      if (mounted) setState(() => _error = 'This computer could not keep its keys: ${describe(e)}');
+    }
+  }
+
+  Future<void> _dropThis() async {
+    final p = await _pairing;
+    _pairing = null;
+    if (p != null) await widget.approver!.drop(p);
   }
 
   @override
@@ -290,13 +349,19 @@ class _SetupPageState extends State<SetupPage> {
         for (final h in _hosts) _tile(_machines.where((m) => m.host == h).firstOrNull ?? Machine(h)),
         if (_hosts.isEmpty) const Text('No other machines were found in ~/.ssh/config.'),
         const SizedBox(height: 16),
+        if (widget.approver != null) ...[
+          const Text('Where do you want to approve requests?'),
+          CheckboxListTile(key: const Key('on-phone'), title: const Text('On a phone'), value: _onPhone, onChanged: (v) => setState(() => _onPhone = v!)),
+          CheckboxListTile(key: const Key('on-this'), title: const Text('On this Mac'), value: _onThis, onChanged: (v) => setState(() => _onThis = v!)),
+          const SizedBox(height: 16),
+        ],
         const Notice('A terminal window opens for each machine. You type the passphrase of its vault there. This app never asks for it.', icon: Icons.terminal),
         const SizedBox(height: 8),
         FilledButton(
           key: const Key('setup-start'),
-          onPressed: _busy || _machines.any((m) => !m.ready) ? null : _start,
+          onPressed: _busy || !(_onPhone || _onThis) || _machines.any((m) => !m.ready) ? null : _start,
           child: Text(_mine
-              ? (_machines.length == 1 ? 'Pair a phone with this computer' : 'Add ${_machines.length - 1 == 1 ? _machines.last.name : '${_machines.length - 1} machines'}')
+              ? (_machines.length == 1 ? 'Pair ${[if (_onPhone) 'a phone', if (_onThis) 'this Mac'].join(' and ')}' : 'Add ${_machines.length - 1 == 1 ? _machines.last.name : '${_machines.length - 1} machines'}')
               : 'Set up ${_machines.length == 1 ? 'this computer' : '${_machines.length} machines'}'),
         ),
       ];
@@ -373,12 +438,35 @@ class _SetupPageState extends State<SetupPage> {
         Text('${d.substring(0, 3)} ${d.substring(3)}', key: const Key('setup-digits'), style: text.displayMedium, textAlign: TextAlign.center),
         const Text('Your phone and the terminal window of this computer must show these digits. Confirm them there, then approve the test requests on your phone.', textAlign: TextAlign.center),
       ],
+      if (_myDigits != null && _running) ...[
+        const SizedBox(height: 16),
+        Text('${_myDigits!.substring(0, 3)} ${_myDigits!.substring(3)}', key: const Key('my-digits'), style: text.displayMedium, textAlign: TextAlign.center),
+        const Text('This Mac is being paired. The terminal window of this computer must show these digits: confirm them there.', textAlign: TextAlign.center),
+      ],
       const SizedBox(height: 24),
+      // The test requests are answered here: going back to the list would stop the setup.
+      if (widget.approver case final a? when _running)
+        ListenableBuilder(
+          listenable: a,
+          builder: (context, _) => Column(children: [
+            for (final r in a.waiting)
+              Card(
+                child: ListTile(
+                  key: Key('setup-request-${r.id}'),
+                  leading: const Icon(Icons.key),
+                  title: Text(r.title),
+                  subtitle: Text(r.computer.host),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => RequestPage(a, r))),
+                ),
+              ),
+          ]),
+        ),
       if (_running) OutlinedButton(onPressed: () => widget.core.call('setup.stop'), child: const Text('Stop')),
       if (!_running && !_finished)
         FilledButton(key: const Key('setup-again'), onPressed: () => setState(() => _step = _Step.machines), child: const Text('Back to the machines')),
       if (_finished) ...[
-        const Text('Agents and the command line can now use securl on these machines. Requests come to your phone.'),
+        Text('Agents and the command line can now use securl on these machines. Requests come to ${[if (_onPhone) 'your phone', if (_onThis) 'this Mac, while this app is open'].join(' and to ')}.'),
         const SizedBox(height: 16),
         FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Done')),
       ],

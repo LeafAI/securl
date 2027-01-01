@@ -54,6 +54,10 @@ The person confirms the digits once, in the terminal window of this computer, wh
 because they were given the public key of this computer over ssh in step 5, for this one pairing. This computer could
 already have changed them over ssh at that moment, so this trusts it no more than before.
 
+The person chooses where to approve: on a phone, on this computer, or both. For this computer the app answers a second code itself, in the same
+terminal windows, and shows the digits that it made. It keeps its keys once the person confirmed them there. Its keys are in the Mac's secure
+hardware like a phone's, and it gets requests while the app is open.
+
 **7. Test.** Each machine sends a harmless request. Setup is finished when the phone has answered all of them.
 
 ## Adding later

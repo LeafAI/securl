@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -17,7 +18,8 @@ import (
 	"rsc.io/qr"
 )
 
-// App is setup as the desktop app calls it: JSON in, JSON out. The key of the bot stays here, and the app gets to see everything else.
+// App is setup as the desktop app calls it: JSON in, JSON out. The key of the bot stays here: the app sees it only in the code of
+// its own pairing, as a device does, and everything else it may see.
 type App struct {
 	HTTP   *http.Client
 	Files  string // what the app brings (see Session.Files)
@@ -49,8 +51,9 @@ type appIn struct {
 	Remote   bool     `json:"remote"` // the package is a file of the host
 	Machines []Choice `json:"machines"`
 	After    int      `json:"after"`
-	Own      bool     `json:"own"`   // go on with what this computer is set up with
-	Proxy    string   `json:"proxy"` // how the app itself reaches Zulip
+	Own      bool     `json:"own"`    // go on with what this computer is set up with
+	Rounds   []string `json:"rounds"` // what is paired: "phone", "app"
+	Proxy    string   `json:"proxy"`  // how the app itself reaches Zulip
 }
 
 type appOut struct {
@@ -146,7 +149,7 @@ func (a *App) call(x appIn) (appOut, error) {
 		}
 		return appOut{Target: &t, Plan: plan}, nil
 	case "setup.start":
-		return appOut{Running: true}, a.start(x.Machines, x.Own)
+		return appOut{Running: true}, a.start(x.Machines, x.Own, x.Rounds...)
 	case "setup.events":
 		return a.since(x.After), nil
 	case "setup.stop":
@@ -178,7 +181,7 @@ func (a *App) keep(s Settings) appOut {
 	return appOut{Email: s.Email, Channel: s.Channel}
 }
 
-func (a *App) start(machines []Choice, own bool) error {
+func (a *App) start(machines []Choice, own bool, pair ...string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	switch {
@@ -186,6 +189,11 @@ func (a *App) start(machines []Choice, own bool) error {
 		return errors.New("connect to Zulip first")
 	case a.running:
 		return errors.New("a setup is running already")
+	}
+	for i, k := range pair {
+		if k != phoneRound && k != appRound || slices.Contains(pair[:i], k) {
+			return fmt.Errorf("%q cannot be paired", k)
+		}
 	}
 	seen := map[string]bool{}
 	for i, m := range machines {
@@ -212,7 +220,7 @@ func (a *App) start(machines []Choice, own bool) error {
 	if !own {
 		settings = *a.settings
 	}
-	s := Session{Settings: settings, Own: own, Files: a.Files, Run: a.Run, Window: a.Window, Binary: a.Binary, Peer: peerCheck, HTTP: a.HTTP}
+	s := Session{Settings: settings, Own: own, Rounds: pair, Files: a.Files, Run: a.Run, Window: a.Window, Binary: a.Binary, Peer: peerCheck, HTTP: a.HTTP}
 	go func() {
 		defer cancel()
 		err := s.Start(ctx, machines, a.note)
@@ -242,7 +250,7 @@ func (a *App) note(e Event) {
 	switch e.Step {
 	case "code":
 		a.picture = png
-	case "digits":
+	case "digits", "appcode":
 		a.picture = nil
 	}
 }

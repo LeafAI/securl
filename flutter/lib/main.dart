@@ -37,7 +37,7 @@ class _ApproverAppState extends State<ApproverApp> with WidgetsBindingObserver {
     } else if (s == AppLifecycleState.resumed && _away != null) {
       final long = DateTime.now().difference(_away!) > keepOpen;
       _away = null;
-      if (long && m.unlocked) {
+      if (long && m.unlocked && !m.settingUp) {
         _nav.currentState?.popUntil((r) => r.isFirst);
         m.lock();
         m.unlock();
@@ -72,7 +72,7 @@ class HomePage extends StatelessWidget {
   const HomePage(this.m, {super.key});
   final Approver m;
 
-  void _setUp(BuildContext c) => Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => SetupPage(m.core, proxy: m.proxy, keepProxy: m.useProxy)));
+  void _setUp(BuildContext c) => Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => SetupPage(m.core, proxy: m.proxy, keepProxy: m.useProxy, approver: m)));
 
   void _pair(BuildContext c) => Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => PairPage(m)));
 
@@ -100,7 +100,8 @@ class HomePage extends StatelessWidget {
             const SizedBox(height: 24),
             Text('No computer is paired yet', style: text.titleLarge, textAlign: TextAlign.center),
             const SizedBox(height: 8),
-            const Text('Run "securl device add" on the computer, then scan the code it shows.', textAlign: TextAlign.center),
+            Text(canSetUp ? 'This Mac gets no requests until it is paired. Set up securl, and choose to approve on this Mac.' : 'Run "securl device add" on the computer, then scan the code it shows.',
+                textAlign: TextAlign.center),
             const SizedBox(height: 24),
             if (canSetUp) ...[
               Center(child: FilledButton(key: const Key('set-up-first'), onPressed: () => _setUp(context), child: const Text('Set up securl on this Mac and your servers'))),

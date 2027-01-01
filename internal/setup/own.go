@@ -102,22 +102,25 @@ func (m Machine) joinWithOwn(ctx context.Context, w *wire) error {
 	if !next.Lead {
 		return errors.New("the app did not ask for a code")
 	}
-	d, err := m.lead(ctx, w, c, reg, next.Peers)
+	before := reg.Devices
+	devices, err := m.pairAll(ctx, w, c, reg, next)
 	if err != nil {
 		return err
 	}
 	// A device that is paired again has new keys, and can no longer answer under its old ones.
-	for _, old := range reg.Devices {
-		if old.Name == d.Name && old.ID != d.ID && m.Confirm(fmt.Sprintf("A device named %q is registered already. Is this the same one, paired again? [y/N] ", old.Name)) {
-			reg, _ = reg.Without(old.ID)
+	for _, d := range devices {
+		for _, old := range before {
+			if old.Name == d.Name && old.ID != d.ID && m.Confirm(fmt.Sprintf("A device named %q is registered already. Is this the same one, paired again? [y/N] ", old.Name)) {
+				reg, _ = reg.Without(old.ID)
+			}
 		}
+		reg, _ = reg.Without(d.ID)
+		reg = reg.With(d)
 	}
-	reg, _ = reg.Without(d.ID)
-	reg = reg.With(d)
 	if reg.Save(v) != nil {
 		return errors.New("the device could not be saved in the vault")
 	}
-	m.say("%q is registered. The configuration of this machine was not changed.", d.Name)
+	m.say("%s registered. The configuration of this machine was not changed.", names(devices))
 	if err := m.Open(ctx, pass); err != nil {
 		return fmt.Errorf("opening the vault of the daemon: %w", err)
 	}
