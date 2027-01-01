@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -23,7 +24,7 @@ func Packages(ctx context.Context, run Runner, host string) ([]string, error) {
 	}
 	var out []string
 	for line := range strings.Lines(string(b)) {
-		if p := strings.TrimRight(line, "\r\n"); validRemotePath(p) == nil {
+		if p := strings.TrimRight(line, "\r\n"); validRemotePath(p) == nil && !slices.Contains(out, p) { // a home in /tmp is searched twice
 			out = append(out, p)
 		}
 	}
