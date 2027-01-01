@@ -16,6 +16,7 @@ import (
 	"github.com/LeafAI/securl/internal/config"
 	"github.com/LeafAI/securl/internal/device"
 	"github.com/LeafAI/securl/internal/devicehub"
+	"github.com/LeafAI/securl/internal/hidden"
 	"github.com/LeafAI/securl/internal/notify"
 	"github.com/LeafAI/securl/internal/vault"
 	"github.com/LeafAI/securl/internal/zulip"
@@ -78,7 +79,7 @@ func (e *Env) open() (*devicehub.Registry, error) {
 	if e.Secret == nil {
 		return nil, errors.New("this needs a terminal: the vault passphrase is never read from a pipe")
 	}
-	fmt.Fprint(e.Err, "Vault passphrase: ")
+	hidden.Ask(e.Err, "Vault passphrase: ")
 	pass, err := e.Secret()
 	fmt.Fprintln(e.Err)
 	if err != nil {

@@ -6,6 +6,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/LeafAI/securl/internal/config"
+	"github.com/LeafAI/securl/internal/hidden"
 	"github.com/LeafAI/securl/internal/vault"
 	"github.com/LeafAI/securl/internal/vaultcli"
 )
@@ -37,8 +38,5 @@ func terminalSecret() func() (string, error) {
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
 		return nil
 	}
-	return func() (string, error) {
-		b, err := term.ReadPassword(int(os.Stdin.Fd()))
-		return string(b), err
-	}
+	return hidden.Read
 }

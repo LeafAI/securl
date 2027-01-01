@@ -14,6 +14,7 @@ import (
 
 	"github.com/LeafAI/securl/internal/audit"
 	"github.com/LeafAI/securl/internal/config"
+	"github.com/LeafAI/securl/internal/hidden"
 	"github.com/LeafAI/securl/internal/sshkeys"
 	"github.com/LeafAI/securl/internal/vault"
 )
@@ -178,7 +179,7 @@ func (e *Env) secret(label string) (string, error) {
 	if e.ReadSecret == nil {
 		return "", errors.New("this command needs a terminal: a person types the passphrase")
 	}
-	fmt.Fprintf(e.Err, "%s: ", label)
+	hidden.Ask(e.Err, label+": ")
 	s, err := e.ReadSecret()
 	fmt.Fprintln(e.Err)
 	return s, err

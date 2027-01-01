@@ -10,6 +10,7 @@ import (
 
 	"github.com/LeafAI/securl/internal/config"
 	"github.com/LeafAI/securl/internal/configcli"
+	"github.com/LeafAI/securl/internal/hidden"
 	"github.com/LeafAI/securl/internal/notify"
 	"github.com/LeafAI/securl/internal/vault"
 )
@@ -23,10 +24,7 @@ func runConfig(args []string) int {
 	}
 	env.Vault = vaultFor(args, env.Path)
 	if term.IsTerminal(int(os.Stdin.Fd())) {
-		env.ReadSecret = func() (string, error) {
-			b, err := term.ReadPassword(int(os.Stdin.Fd()))
-			return string(b), err
-		}
+		env.ReadSecret = hidden.Read
 	}
 	return configcli.Run(args, env)
 }

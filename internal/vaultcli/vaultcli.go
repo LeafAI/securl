@@ -14,6 +14,7 @@ import (
 
 	"github.com/LeafAI/securl/internal/climode"
 	"github.com/LeafAI/securl/internal/config"
+	"github.com/LeafAI/securl/internal/hidden"
 	"github.com/LeafAI/securl/internal/migrate"
 	"github.com/LeafAI/securl/internal/vault"
 )
@@ -76,7 +77,7 @@ func Run(args []string, env Env) int {
 
 // passphrase reads one passphrase exactly as typed: only the line ending is removed, because spaces may be part of it.
 func (e *Env) passphrase(label string) (string, error) {
-	fmt.Fprintf(e.Out, "%s: ", label)
+	hidden.Ask(e.Out, label+": ")
 	if e.ReadSecret != nil {
 		s, err := e.ReadSecret()
 		fmt.Fprintln(e.Out)

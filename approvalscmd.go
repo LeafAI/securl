@@ -10,6 +10,7 @@ import (
 	"github.com/LeafAI/securl/internal/approval"
 	"github.com/LeafAI/securl/internal/audit"
 	"github.com/LeafAI/securl/internal/config"
+	"github.com/LeafAI/securl/internal/hidden"
 	"github.com/LeafAI/securl/internal/vault"
 )
 
@@ -60,7 +61,7 @@ func setApprovalMode(cfg *config.Config, v *vault.Vault, kind approval.Kind, mod
 	if secret == nil {
 		return errors.New("this command needs a terminal: a person types the passphrase")
 	}
-	fmt.Fprint(errOut, "Vault passphrase: ")
+	hidden.Ask(errOut, "Vault passphrase: ")
 	pass, err := secret()
 	fmt.Fprintln(errOut)
 	if err != nil {
