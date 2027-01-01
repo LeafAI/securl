@@ -198,8 +198,34 @@ func TestAnExistingMachineKeepsWhatItHas(t *testing.T) {
 		if cfg.Limits.PerSite != 3 || cfg.Vault.IdleLock != 2*time.Hour || cfg.ZulipLinks.Email != joinSettings.Email || cfg.ZulipLinks.APIKeyFile != "" || cfg.ZulipLinks.Answers != nil || !strings.Contains(string(raw), "# mine") {
 			t.Errorf("%s", raw)
 		}
-		if kept, _ := os.ReadFile(b.ConfigPath + ".bak"); string(kept) != old {
+		if !strings.HasPrefix(string(raw), "# mine\nlimits: {per_site: 3}\nvault: {idle_lock: 2h}\nzulip_links:\n") {
+			t.Errorf("lines that had to stay are different:\n%s", raw)
+		}
+		if s := b.text(); !strings.Contains(s, "-   email: old@example.invalid") || !strings.Contains(s, "+   email: "+joinSettings.Email) || strings.Contains(s, "per_site") {
+			t.Errorf("the changes are not shown:\n%s", s)
+		}
+		copies, _ := filepath.Glob(b.ConfigPath + ".before-setup-*")
+		if len(copies) != 1 {
+			t.Fatalf("%v", copies)
+		}
+		if kept, _ := os.ReadFile(copies[0]); string(kept) != old {
 			t.Error("no copy of the old configuration")
 		}
+	}
+}
+
+// A machine that is configured and has no idle lock does not get one: that changes how it behaves, and setup does not need it.
+func TestAConfiguredMachineGetsOnlyWhatSetupNeeds(t *testing.T) {
+	const old = "limits:\n    per_site:   3   # mine\n\n\nidentity: 'my server'\n"
+	b := newBox(t, "mac", &chatfake.Server{})
+	os.WriteFile(b.ConfigPath, []byte(old), 0o600)
+	ed, err := b.configure(joinSettings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now, _ := ed.Bytes()
+	want := old + "zulip_links:\n  site: " + joinSettings.Site + "\n  email: " + joinSettings.Email + "\n  user_id: 7\n"
+	if string(now) != want {
+		t.Errorf("got:\n%s\nwant:\n%s", now, want)
 	}
 }

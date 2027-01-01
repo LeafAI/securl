@@ -21,6 +21,7 @@ import (
 type Editor struct {
 	path string
 	root *yaml.Node // a MappingNode
+	src  []byte     // the file as it was read
 }
 
 // Open loads path; a missing or empty file yields an empty document.
@@ -29,7 +30,7 @@ func Open(path string) (*Editor, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
-	e := &Editor{path: path}
+	e := &Editor{path: path, src: b}
 	var doc yaml.Node
 	if len(bytes.TrimSpace(b)) > 0 {
 		if err := yaml.Unmarshal(b, &doc); err != nil {
@@ -705,8 +706,11 @@ func (e *Editor) removeEntry(key, name string) bool {
 	return false
 }
 
-// Bytes renders the document.
+// Bytes renders the document. Of a file that was read, only the lines of what changed are different.
 func (e *Editor) Bytes() ([]byte, error) {
+	if b, ok := patch(e.src, e.root); ok {
+		return b, nil
+	}
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)

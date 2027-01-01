@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -191,6 +193,9 @@ func (m Machine) join(ctx context.Context, w *wire) error {
 	if reg, _ = reg.Without(d.ID); reg.With(d).Save(v) != nil {
 		return errors.New("the device could not be saved in the vault")
 	}
+	if err := m.keepCopy(); err != nil {
+		return fmt.Errorf("copying the old configuration: %w", err)
+	}
 	if err := ed.Save(); err != nil {
 		return err
 	}
@@ -222,10 +227,8 @@ func (m Machine) configure(s Settings) (*configedit.Editor, error) {
 	if err != nil {
 		return nil, err
 	}
-	if had && old != s.Email {
-		if !m.Confirm(fmt.Sprintf("This machine already uses the Zulip bot %s. Use %s instead? The old configuration is kept as a copy. [y/N] ", old, s.Email)) {
-			return nil, errors.New("the person kept the present Zulip bot")
-		}
+	another := had && old != s.Email
+	if another {
 		for _, k := range []string{"zulip_links.answers.channel", "zulip_links.answers.api_key_file"} {
 			if _, err := ed.Unset(k); err != nil {
 				return nil, err
@@ -241,12 +244,79 @@ func (m Machine) configure(s Settings) (*configedit.Editor, error) {
 			return nil, err
 		}
 	}
-	if _, ok, _ := ed.Get("vault.idle_lock"); !ok {
-		if err := ed.Set("vault.idle_lock", "30m"); err != nil {
+	before, err := os.ReadFile(m.ConfigPath)
+	if errors.Is(err, os.ErrNotExist) {
+		if err := ed.Set("vault.idle_lock", "30m"); err != nil { // a new machine; one that is configured keeps its own choice
 			return nil, err
 		}
+		return ed, ed.Validate()
+	}
+	if err != nil {
+		return nil, err
+	}
+	after, err := ed.Bytes()
+	if err != nil {
+		return nil, err
+	}
+	if diff := changed(string(before), string(after)); len(diff) > 0 {
+		m.say("These lines of %s will change, and no others:\n", m.ConfigPath)
+		for _, l := range diff {
+			m.say("    %s", l)
+		}
+		m.say("")
+	}
+	if another && !m.Confirm(fmt.Sprintf("This machine already uses the Zulip bot %s. Use %s instead? The old configuration is kept as a copy. [y/N] ", old, s.Email)) {
+		return nil, errors.New("the person kept the present Zulip bot")
 	}
 	return ed, ed.Validate()
+}
+
+// changed lists the lines that go, with "-", and the lines that come, with "+".
+func changed(before, after string) []string {
+	a, b := strings.Split(before, "\n"), strings.Split(after, "\n")
+	common := make([][]int, len(a)+1) // how many lines the rests have in common
+	for i := range common {
+		common[i] = make([]int, len(b)+1)
+	}
+	for i := len(a) - 1; i >= 0; i-- {
+		for j := len(b) - 1; j >= 0; j-- {
+			if common[i][j] = max(common[i+1][j], common[i][j+1]); a[i] == b[j] {
+				common[i][j] = common[i+1][j+1] + 1
+			}
+		}
+	}
+	var out []string
+	i, j := 0, 0
+	for i < len(a) || j < len(b) {
+		switch {
+		case i < len(a) && j < len(b) && a[i] == b[j]:
+			i, j = i+1, j+1
+		case j == len(b) || i < len(a) && common[i+1][j] >= common[i][j+1]:
+			out = append(out, "- "+a[i])
+			i++
+		default:
+			out = append(out, "+ "+b[j])
+			j++
+		}
+	}
+	return out
+}
+
+// keepCopy copies the configuration under a name that no later command writes to. The copy beside it, .bak, is replaced by every change.
+func (m Machine) keepCopy() error {
+	b, err := os.ReadFile(m.ConfigPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	name := m.ConfigPath + ".before-setup-" + time.Now().Format("20060102-150405")
+	if err := os.WriteFile(name, b, 0o600); err != nil {
+		return err
+	}
+	m.say("The old configuration is in %s", name)
+	return nil
 }
 
 const tries = 3
