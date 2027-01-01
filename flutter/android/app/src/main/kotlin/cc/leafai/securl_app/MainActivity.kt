@@ -1,4 +1,4 @@
-package cc.leafai.securl_approver
+package cc.leafai.securl_app
 
 import android.os.Bundle
 import android.view.WindowManager

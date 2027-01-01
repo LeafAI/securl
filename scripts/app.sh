@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Builds the Securl Approver app (flutter/) for people to install:
+# Builds the Securl app (flutter/) for people to install:
 #
-#   scripts/app.sh macos <output dir>     securl-approver_macos.pkg, universal, installs /Applications/Securl Approver.app, which also
+#   scripts/app.sh macos <output dir>     securl-app_macos.pkg, universal, installs /Applications/Securl.app, which also
 #                                         sets securl up on this Mac and on Linux machines
-#   scripts/app.sh android <output dir>   securl-approver.apk, for 64-bit ARM phones and x86-64 emulators
+#   scripts/app.sh android <output dir>   securl-app.apk, for 64-bit ARM phones and x86-64 emulators
 #
 # It needs Go and Flutter, and Xcode or the Android SDK with an NDK. It only builds; it installs nothing.
 set -euo pipefail
@@ -35,8 +35,8 @@ case "$what" in
     work="$(mktemp -d)"
     trap 'rm -rf "$work"' EXIT
     mkdir "$work/root"
-    app="$work/root/Securl Approver.app"
-    ditto "flutter/build/macos/Build/Products/Release/Securl Approver.app" "$app"
+    app="$work/root/Securl.app"
+    ditto "flutter/build/macos/Build/Products/Release/Securl.app" "$app"
     # What the app sets machines up with: securl of this very commit, for this Mac and for Linux.
     setup="$app/Contents/Resources/setup"
     mkdir -p "$setup"
@@ -47,19 +47,19 @@ case "$what" in
     bash scripts/macos-build.sh "$securl" "$setup"
     # The app was signed without them, so it is signed again, with what it is allowed to do.
     codesign --force --timestamp=none --sign - --entitlements flutter/macos/Runner/Release.entitlements "$app"
-    codesign --verify --deep --strict "$work/root/Securl Approver.app" || die "the signature of the app does not verify"
+    codesign --verify --deep --strict "$work/root/Securl.app" || die "the signature of the app does not verify"
     pkgbuild --analyze --root "$work/root" "$work/parts.plist" >/dev/null
     # Otherwise the Installer updates any copy of the app that it finds, a build directory for example, and not /Applications.
     plutil -replace 0.BundleIsRelocatable -bool NO "$work/parts.plist"
-    file="$out/securl-approver_macos.pkg"
-    COPYFILE_DISABLE=1 pkgbuild --root "$work/root" --component-plist "$work/parts.plist" --identifier cc.leafai.securlApprover \
+    file="$out/securl-app_macos.pkg"
+    COPYFILE_DISABLE=1 pkgbuild --root "$work/root" --component-plist "$work/parts.plist" --identifier cc.leafai.securlApp \
       --version "$version.$build" --min-os-version 13.0 --install-location /Applications "$file" >/dev/null
     echo "built $file ($version build $build; not signed by Apple: another Mac may ask you to allow it in System Settings, Privacy & Security)"
     ;;
   android)
     flutter/golib/build.sh android
     (cd flutter && flutter build apk --release --build-number "$build" --target-platform android-arm64,android-x64)
-    file="$out/securl-approver.apk"
+    file="$out/securl-app.apk"
     cp flutter/build/app/outputs/flutter-apk/app-release.apk "$file"
     echo "built $file ($version build $build; signed with the debug key of this computer)"
     ;;

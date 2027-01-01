@@ -62,7 +62,7 @@ macos:
 	$(GENERATE) bash scripts/macos-build.sh "$(MACOS_VERSION)" "$(DIST)"
 endif
 
-# The Securl Approver app (flutter/). DRIVERS are for securl and change nothing here.
+# The Securl app (flutter/). DRIVERS are for securl and change nothing here.
 app-macos:
 	bash scripts/app.sh macos "$(DIST)"
 

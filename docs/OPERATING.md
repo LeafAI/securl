@@ -83,7 +83,7 @@ The page can leave the encrypted answer in a private channel, where the link bot
 
 ### Devices
 
-The Securl Approver app answers requests in place of the page. It uses the Zulip link bot, so set that up first (above).
+The Securl app answers requests in place of the page. It uses the Zulip link bot, so set that up first (above).
 
 1. Make a **private** channel with nobody else in it, or use the one of `zulip_links.answers`, and subscribe the link bot to it.
 2. Build the app (see `flutter/README.md`) and open it. The device needs a screen lock.

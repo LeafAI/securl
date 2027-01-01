@@ -1,5 +1,5 @@
 name: securl_core
-description: "The Go library of Securl Approver, and keys that the device protects."
+description: "The Go library of Securl, and keys that the device protects."
 publish_to: none
 version: 0.0.1
 

@@ -39,7 +39,7 @@ const (
 	label   = "securl/device/v1"
 	mark    = "securl1."
 	padding = 512
-	notice  = "A request is waiting in the Securl Approver app.\n\n"
+	notice  = "A request is waiting in the Securl app.\n\n"
 )
 
 var b64 = base64.RawURLEncoding

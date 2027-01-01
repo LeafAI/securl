@@ -26,7 +26,7 @@ import (
 
 const setupUsage = `usage: securl setup
 
-Sets securl up on this machine: the Zulip bot and channel, the vault, the daemon and your phone. The Securl Approver app on a desktop
+Sets securl up on this machine: the Zulip bot and channel, the vault, the daemon and your phone. The Securl app on a desktop
 does the same for several machines at once. Everything secret is typed here, in this terminal.`
 
 // setupHTTP is nil, except in the end-to-end test (setup_e2e.go).
@@ -153,7 +153,7 @@ func setupHere(ctx context.Context, m setup.Machine, in *bufio.Reader) error {
 	err = setup.Gather(s, []setup.Conn{here}, func(p setup.Progress) {
 		if p.Code != "" {
 			if q, qerr := devicecli.DrawQR(p.Code); qerr == nil {
-				fmt.Printf("%s\nScan this with the Securl Approver app. It holds the key of the bot: let nobody photograph it.\n", q)
+				fmt.Printf("%s\nScan this with the Securl app. It holds the key of the bot: let nobody photograph it.\n", q)
 			}
 		}
 	})

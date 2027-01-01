@@ -204,7 +204,7 @@ func TestALoginGoesToTheDevicesAndTheFirstAnswerCounts(t *testing.T) {
 
 func TestTheWordsOfAnApprovalAreNotTypedInTheApp(t *testing.T) {
 	e, phones := deviceServer(t, 1, 0)
-	_, got := e.start("custom", site.Field{Name: "confirm_word", Label: "Type APPROVE for SSH key work", Word: "APPROVE"}, site.Field{Name: "note", Label: "Note"})
+	f, got := e.start("custom", site.Field{Name: "confirm_word", Label: "Type APPROVE for SSH key work", Word: "APPROVE"}, site.Field{Name: "note", Label: "Note"})
 	r := phones[0].next(t)
 	if len(r.Fields) != 1 || r.Fields[0].Name != "note" || !strings.Contains(r.Detail, "SSH key work") {
 		t.Errorf("%+v", r)
@@ -213,14 +213,16 @@ func TestTheWordsOfAnApprovalAreNotTypedInTheApp(t *testing.T) {
 	if c := <-got; c["confirm_word"] != "APPROVE" {
 		t.Errorf("%v", c)
 	}
+	<-f.Done() // a request for a site joins one that is still under way
 
-	_, got = e.start("daily_approval", site.Field{Name: "confirm"})
+	f, got = e.start("daily_approval", site.Field{Name: "confirm"})
 	r = phones[0].next(t)
 	phones[0].answer(t, r, device.Answer{Choice: "SHARE", Fields: map[string]string{"login_name": "corp", "password": "not asked for"}})
 	if c := <-got; c["confirm"] != "SHARE" || c["login_name"] != "corp" || c["password"] != "" {
 		t.Errorf("%v", c)
 	}
-	f, _ := e.start("daily_approval", site.Field{Name: "confirm"})
+	<-f.Done()
+	f, _ = e.start("daily_approval", site.Field{Name: "confirm"})
 	phones[0].answer(t, phones[0].next(t), device.Answer{Choice: "ERASE"})
 	if <-f.Done(); f.Result().Err == nil {
 		t.Error("a choice that was not offered was taken")

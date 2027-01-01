@@ -2,8 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:securl_approver/model.dart';
-import 'package:securl_approver/setup_page.dart';
+import 'package:securl_app/model.dart';
+import 'package:securl_app/setup_page.dart';
 import 'package:securl_core/securl_core.dart';
 
 class FakeSetup extends SecurlCore {

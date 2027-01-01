@@ -17,7 +17,7 @@ Somebody who knows neither Zulip nor securl opens one desktop app and ends with 
 The logic is Go code in securl (`internal/setup`), and the app is its screen. `securl setup` offers the same steps in a terminal, for a computer
 without a desktop and for tests.
 
-The app is Securl Approver with a "Set up" section. The macOS build needs to run without the sandbox, because it installs a package and runs ssh.
+The app is Securl with a "Set up" section. The macOS build needs to run without the sandbox, because it installs a package and runs ssh.
 
 ## Steps
 
