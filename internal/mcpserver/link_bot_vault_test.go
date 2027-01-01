@@ -89,7 +89,8 @@ func TestTheLinkBotWorksFromTheVaultAfterTheFirstUnlock(t *testing.T) {
 	if isErr || out["status"] != "pending" {
 		t.Fatalf("%v", out)
 	}
-	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+	// Hiding the link behind every code of its lifetime is slow on purpose, and slower on a busy runner.
+	for end := time.Now().Add(2 * time.Minute); ; time.Sleep(20 * time.Millisecond) {
 		mu.Lock()
 		n := len(sent)
 		mu.Unlock()

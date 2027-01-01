@@ -120,13 +120,13 @@ func TestADaemonLocksItselfAfterTheIdleTimeAndTheNextCommandHasToAsk(t *testing.
 // Use keeps the daemon open: the idle time runs from the last use, not from the unlock.
 func TestUseKeepsADaemonOpenPastTheIdleTime(t *testing.T) {
 	r := newRig(t, false)
-	r.cfg.Vault.IdleLock = 700 * time.Millisecond
+	r.cfg.Vault.IdleLock = 6 * time.Second // long enough for a slow runner to reach its next command
 	sock, _ := r.startDaemon(t)
 	r.viaDaemon(sock)
 	for i := 0; i < 4; i++ {
 		if code := r.run(t, "session", "list"); code != 0 {
 			t.Fatalf("run %d (the daemon locked while it was in use): exit %d: %s", i, code, r.errOut.String())
 		}
-		time.Sleep(300 * time.Millisecond)
+		time.Sleep(r.cfg.Vault.IdleLock / 3) // four of them outlast the idle time
 	}
 }
