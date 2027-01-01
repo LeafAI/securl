@@ -117,6 +117,8 @@ void main() {
     await decide('approve', 'Approve an SSH signature', 'approve');
     await decide('wake', 'Unlock the securl vault', 'approve');
     await decide('reject', 'Login request', 'reject');
+    // securl has yet to read the answer, and the test ends for it as soon as the app does.
+    await until('securl has the last answer', () async => (await state())['step'] == 'end');
     m.pause();
   }, timeout: const Timeout(Duration(minutes: 10)));
 }
