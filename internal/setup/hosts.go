@@ -26,7 +26,7 @@ func Hosts(path string) []string {
 		}
 		seen[path] = true
 		for line := range strings.Lines(string(b)) {
-			f := strings.Fields(strings.Replace(line, "=", " ", 1))
+			f := strings.Fields(keyEquals.ReplaceAllString(line, "$1 "))
 			if len(f) < 2 || strings.HasPrefix(f[0], "#") {
 				continue
 			}
@@ -57,6 +57,8 @@ func Hosts(path string) []string {
 	read(path, 0)
 	return out
 }
+
+var keyEquals = regexp.MustCompile(`^(\s*\w+)\s*=`)
 
 var hostName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.@:-]{0,200}$`)
 
@@ -152,17 +154,26 @@ func Probe(ctx context.Context, run Runner, host string) (Target, error) {
 	return t, nil
 }
 
-// Plan says, in words for the person, what installing will do to a machine. An error is a machine that setup cannot do.
-func (t Target) Plan() ([]string, error) {
+// Plan says, in words for the person, what installing will do to a machine. pkg is a package file that the person chose for it, or "".
+// An error is a machine that setup cannot do.
+func (t Target) Plan(pkg string) ([]string, error) {
 	switch {
 	case t.OS != "linux":
 		return nil, fmt.Errorf("%s runs %s: over ssh, setup can only do Linux", t.Host, t.OS)
 	case t.Arch == "":
 		return nil, fmt.Errorf("%s has a processor that securl is not built for", t.Host)
-	case t.Package != "":
-		return nil, fmt.Errorf("%s has securl from a %s package: update it with that, or remove the package first", t.Host, t.Package)
 	case !t.Systemd:
 		return nil, fmt.Errorf("%s has no systemd for users, which has to start the daemon", t.Host)
+	case pkg != "" && strings.TrimPrefix(filepath.Ext(pkg), ".") != "rpm" && filepath.Ext(pkg) != ".deb":
+		return nil, fmt.Errorf("%s is no .rpm or .deb package", filepath.Base(pkg))
+	case t.Package != "" && pkg == "":
+		return nil, fmt.Errorf("%s has securl from a %s package: choose a newer %s file for it", t.Host, t.Package, t.Package)
+	case t.Package != "" && filepath.Ext(pkg) != "."+t.Package:
+		return nil, fmt.Errorf("%s has securl from a %s package, and %s is another kind", t.Host, t.Package, filepath.Base(pkg))
+	}
+	if pkg != "" {
+		return []string{"install " + filepath.Base(pkg) + " with sudo, which asks you in the terminal window",
+			"restart securl, which locks its vault until you have typed the passphrase"}, nil
 	}
 	p := []string{"put securl in ~/.local/bin", "make a service of your user, in ~/.config/systemd/user, and start it"}
 	if t.Installed != "" {
@@ -192,7 +203,7 @@ WantedBy=default.target
 
 // Install puts a securl binary for this machine in place and makes its service. It does not start it: joining does.
 func Install(ctx context.Context, run Runner, t Target, binary []byte) error {
-	if _, err := t.Plan(); err != nil {
+	if _, err := t.Plan(""); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)

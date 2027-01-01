@@ -8,7 +8,6 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
-	"io"
 	"net"
 	"net/http"
 	"os"
@@ -136,7 +135,7 @@ func run(t *testing.T, chat *chatfake.Server, show func(Progress), boxes ...*box
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	var conns []io.ReadWriter
+	var conns []Conn
 	joins = make([]error, len(boxes))
 	var wg sync.WaitGroup
 	for i, b := range boxes {

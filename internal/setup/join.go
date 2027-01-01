@@ -35,6 +35,9 @@ type message struct {
 	Done     bool          `json:"done,omitempty"`   // machine: everything is in place and a test request was answered
 }
 
+// Conn is a connection between the app and a machine.
+type Conn = io.ReadWriter
+
 const maxLine = 64 << 10
 
 // wire sends and receives messages. Receiving ends with ctx when the connection is closed by its owner.
@@ -341,7 +344,7 @@ type Progress struct {
 
 // Gather is the app's side: it brings the machines together under one code. The first connection is of this computer, whose window asks
 // the person to compare the digits. The caller closes the connections, which also ends a Gather that waits.
-func Gather(s Settings, conns []io.ReadWriter, show func(Progress)) error {
+func Gather(s Settings, conns []Conn, show func(Progress)) error {
 	if len(conns) == 0 || len(conns) > device.MaxPeers+1 {
 		return fmt.Errorf("choose between 1 and %d machines", device.MaxPeers+1)
 	}
