@@ -9,6 +9,8 @@ import (
 	"io"
 	"strconv"
 	"strings"
+
+	"github.com/LeafAI/securl/internal/hidden"
 )
 
 // ErrNoInput means a question could not be answered because the input ended.
@@ -101,7 +103,7 @@ func (p *Prompter) Secret(label string, haveCurrent bool) (string, error) {
 	if haveCurrent {
 		hint = " (Enter keeps the current value)"
 	}
-	p.printf("%s%s: ", label, hint)
+	hidden.Ask(p.w, label+hint+": ")
 	if p.ReadSecret != nil {
 		v, err := p.ReadSecret()
 		p.printf("\n")

@@ -11,6 +11,7 @@ import (
 
 	"github.com/LeafAI/securl/internal/config"
 	"github.com/LeafAI/securl/internal/configedit"
+	"github.com/LeafAI/securl/internal/hidden"
 	"github.com/LeafAI/securl/internal/totp"
 	"github.com/LeafAI/securl/internal/vault"
 )
@@ -138,7 +139,7 @@ func openVault(env Env) (*vault.Vault, func(), error) {
 func askPassphrase(env Env) (string, error) { return askPassphraseOn(&env) }
 
 func askPassphraseOn(env *Env) (string, error) {
-	fmt.Fprint(env.Out, "Vault passphrase: ")
+	hidden.Ask(env.Out, "Vault passphrase: ")
 	if env.ReadSecret != nil {
 		s, err := env.ReadSecret()
 		fmt.Fprintln(env.Out)

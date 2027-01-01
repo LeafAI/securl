@@ -19,6 +19,7 @@ import (
 	"github.com/LeafAI/securl/internal/config"
 	"github.com/LeafAI/securl/internal/daemon"
 	"github.com/LeafAI/securl/internal/devicecli"
+	"github.com/LeafAI/securl/internal/hidden"
 	"github.com/LeafAI/securl/internal/notify"
 	"github.com/LeafAI/securl/internal/setup"
 )
@@ -49,7 +50,7 @@ func runSetup(args []string) int {
 	in := bufio.NewReader(os.Stdin)
 	m := setup.Machine{ConfigPath: path, Say: os.Stdout, Every: 2 * time.Second, TestTTL: 10 * time.Minute, HTTP: setupHTTP,
 		Passphrase: func(label string) (string, error) {
-			fmt.Printf("%s: ", label)
+			hidden.Ask(os.Stdout, label+": ")
 			s, err := secret()
 			fmt.Println()
 			return s, err

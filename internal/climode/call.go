@@ -9,6 +9,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/LeafAI/securl/internal/hidden"
 	"github.com/LeafAI/securl/internal/vault"
 )
 
@@ -209,7 +210,7 @@ func openVault(ctx context.Context, env Env, b *backend) int {
 // typePassphrase asks for the passphrase on the terminal, up to three times, and opens the vault with it.
 func typePassphrase(env Env, unlock func(string) (wrong bool, err error)) int {
 	for attempt := 1; attempt <= maxPassphraseTries; attempt++ {
-		fmt.Fprint(env.Err, "Vault passphrase: ")
+		hidden.Ask(env.Err, "Vault passphrase: ")
 		pass, err := env.Secret()
 		fmt.Fprintln(env.Err)
 		if err != nil {

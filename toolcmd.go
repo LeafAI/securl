@@ -12,6 +12,7 @@ import (
 
 	"github.com/LeafAI/securl/internal/climode"
 	"github.com/LeafAI/securl/internal/config"
+	"github.com/LeafAI/securl/internal/hidden"
 	"github.com/LeafAI/securl/internal/mcpserver"
 	"github.com/LeafAI/securl/internal/vault"
 )
@@ -45,26 +46,7 @@ func typedPassphrase(ctx context.Context) func() (string, error) {
 	if !term.IsTerminal(fd) || !term.IsTerminal(int(os.Stderr.Fd())) {
 		return nil
 	}
-	return func() (string, error) {
-		before, err := term.GetState(fd)
-		if err != nil {
-			return "", err
-		}
-		type line struct {
-			text []byte
-			err  error
-		}
-		got := make(chan line, 1)
-		go func() { b, err := term.ReadPassword(fd); got <- line{b, err} }()
-		select {
-		case l := <-got:
-			return string(l.text), l.err
-		case <-ctx.Done():
-			// Interrupted: the read goes on, so the echo it has switched off is switched on here.
-			term.Restore(fd, before)
-			return "", ctx.Err()
-		}
-	}
+	return func() (string, error) { return hidden.ReadContext(ctx) }
 }
 
 // runZulipFollow runs `securl zulip follow ...`. It is no tool: a tool answers once.
