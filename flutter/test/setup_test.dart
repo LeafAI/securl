@@ -9,12 +9,15 @@ import 'package:securl_core/securl_core.dart';
 class FakeSetup extends SecurlCore {
   final calls = <Json>[];
   bool denied = false;
+  Json own = {};
   Json events = {};
 
   @override
   Future<Json> call(String method, [Json args = const {}]) async {
     calls.add({...args, 'method': method});
     switch (method) {
+      case 'setup.own':
+        return own;
       case 'setup.connect':
         if (denied) throw const SecurlException('ask an administrator', {'ask_admin': true});
         return {'email': 'bot@x', 'channel': 'securl-abc'};
@@ -22,6 +25,8 @@ class FakeSetup extends SecurlCore {
         return {'email': 'bot@x', 'channel': 'securl-abc'};
       case 'setup.hosts':
         return {'hosts': ['server', 'old']};
+      case 'setup.packages':
+        return {'packages': ['/home/me/securl-2.rpm', '/home/me/securl-1.rpm']};
       case 'setup.probe':
         if (args['host'] == 'old' && args['package'] == '') throw const SecurlException('choose a newer rpm file for it');
         return {'plan': ['put securl in ~/.local/bin']};
@@ -38,6 +43,7 @@ class FakeSetup extends SecurlCore {
 Future<void> open(WidgetTester t, FakeSetup core) async {
   await t.binding.setSurfaceSize(const Size(800, 1800));
   await t.pumpWidget(MaterialApp(home: SetupPage(core, pick: () async => '/x/new.rpm')));
+  await t.pumpAndSettle();
 }
 
 Future<void> connect(WidgetTester t) async {
@@ -54,8 +60,8 @@ void main() {
     await open(t, core);
     await t.enterText(find.byKey(const Key('setup-proxy')), 'socks5://127.0.0.1:1080');
     await connect(t);
-    expect(core.calls.first['site'], 'https://org.zulipchat.com');
-    expect(core.calls.first['proxy'], 'socks5://127.0.0.1:1080');
+    expect(core.calls[1]['site'], 'https://org.zulipchat.com');
+    expect(core.calls[1]['proxy'], 'socks5://127.0.0.1:1080');
     expect(find.textContaining('securl-abc'), findsOneWidget);
 
     await t.tap(find.byKey(const Key('machine-server')));
@@ -64,7 +70,7 @@ void main() {
     await t.pumpAndSettle();
     FilledButton start() => t.widget<FilledButton>(find.byKey(const Key('setup-start')));
     expect(start().onPressed, isNull, reason: 'a machine that cannot be done holds everything up');
-    await t.tap(find.text('Use another package...').last);
+    await t.tap(find.text('Package on this computer...').last);
     await t.pumpAndSettle();
     expect(start().onPressed, isNotNull);
     await t.enterText(find.byKey(const Key('machine-proxy-old')), '10.0.0.1:3128');
@@ -76,9 +82,9 @@ void main() {
     await t.pump(const Duration(seconds: 1));
     expect(core.calls.firstWhere((c) => c['method'] == 'setup.start')['machines'],
         [
-      {'host': '', 'package': '', 'proxy': 'socks5://127.0.0.1:1080'},
-      {'host': 'server', 'package': '', 'proxy': ''},
-      {'host': 'old', 'package': '/x/new.rpm', 'proxy': 'http://10.0.0.1:3128'}
+      {'host': '', 'package': '', 'remote': false, 'proxy': 'socks5://127.0.0.1:1080'},
+      {'host': 'server', 'package': '', 'remote': false, 'proxy': ''},
+      {'host': 'old', 'package': '/x/new.rpm', 'remote': false, 'proxy': 'http://10.0.0.1:3128'}
     ]);
     expect(find.byKey(const Key('setup-code')), findsOneWidget);
     core.events = {'running': true, 'events': [{'step': 'digits', 'text': '123456'}]};
@@ -115,5 +121,61 @@ void main() {
     await t.tap(find.byKey(const Key('setup-again')));
     await t.pump();
     expect(find.byKey(const Key('setup-start')), findsOneWidget);
+  });
+
+  testWidgets('a computer that is set up adds a machine without an account', (t) async {
+    final core = FakeSetup()..own = {'site': 'https://org.zulipchat.com', 'email': 'mine@x'};
+    await open(t, core);
+    expect(find.byKey(const Key('setup-password')), findsNothing);
+    expect(find.textContaining('mine@x'), findsOneWidget);
+    await t.tap(find.byKey(const Key('machine-server')));
+    await t.pumpAndSettle();
+    expect(find.text('Add server'), findsOneWidget);
+    core.events = {'running': false};
+    await t.tap(find.byKey(const Key('setup-start')));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    final start = core.calls.firstWhere((c) => c['method'] == 'setup.start');
+    expect(start['own'], true);
+    expect([for (final m in start['machines'] as List) (m as Json)['host']], ['', 'server']);
+    expect(core.calls.where((c) => c['method'] == 'setup.connect'), isEmpty);
+  });
+
+  testWidgets('another bot can be chosen on a computer that is set up', (t) async {
+    final core = FakeSetup()..own = {'site': 'https://org.zulipchat.com', 'email': 'mine@x'};
+    await open(t, core);
+    await t.tap(find.byKey(const Key('setup-other-bot')));
+    await t.pumpAndSettle();
+    await connect(t);
+    core.events = {'running': false};
+    await t.tap(find.byKey(const Key('setup-start')));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(core.calls.firstWhere((c) => c['method'] == 'setup.start')['own'], false);
+  });
+
+  testWidgets('a package that is on the machine already', (t) async {
+    final core = FakeSetup()..own = {'site': 'https://org.zulipchat.com', 'email': 'mine@x'};
+    await open(t, core);
+    await t.tap(find.byKey(const Key('machine-old')));
+    await t.pumpAndSettle();
+    Json last() => core.calls.lastWhere((c) => c['method'] == 'setup.probe');
+    await t.tap(find.byKey(const Key('remote-package-old')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('/home/me/securl-2.rpm'));
+    await t.pumpAndSettle();
+    expect([last()['package'], last()['remote']], ['/home/me/securl-2.rpm', true]);
+    expect(find.text('Package: securl-2.rpm, on old'), findsOneWidget);
+
+    await t.tap(find.byKey(const Key('remote-package-old')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('remote-path')), '~/b/securl.rpm');
+    await t.tap(find.byKey(const Key('remote-use')));
+    await t.pumpAndSettle();
+    expect([last()['package'], last()['remote']], ['~/b/securl.rpm', true]);
+
+    await t.tap(find.text('Package on this computer...'));
+    await t.pumpAndSettle();
+    expect([last()['package'], last()['remote']], ['/x/new.rpm', false]);
   });
 }

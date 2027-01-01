@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/LeafAI/securl/internal/config"
 	"github.com/LeafAI/securl/internal/proxyurl"
 	"rsc.io/qr"
 )
@@ -24,6 +25,7 @@ type App struct {
 	Run    Runner
 	Window func(ctx context.Context, title, script string) error
 	Config string // the ssh configuration of the person
+	Mine   string // the configuration of securl on this computer
 
 	mu       sync.Mutex
 	settings *Settings
@@ -44,8 +46,10 @@ type appIn struct {
 	Channel  string   `json:"channel"`
 	Host     string   `json:"host"`
 	Package  string   `json:"package"`
+	Remote   bool     `json:"remote"` // the package is a file of the host
 	Machines []Choice `json:"machines"`
 	After    int      `json:"after"`
+	Own      bool     `json:"own"`   // go on with what this computer is set up with
 	Proxy    string   `json:"proxy"` // how the app itself reaches Zulip
 }
 
@@ -53,8 +57,10 @@ type appOut struct {
 	Error    string   `json:"error,omitempty"`
 	AskAdmin bool     `json:"ask_admin,omitempty"` // the person can still give a bot that an administrator made
 	Hosts    []string `json:"hosts,omitempty"`
+	Packages []string `json:"packages,omitempty"`
 	Email    string   `json:"email,omitempty"`
 	Channel  string   `json:"channel,omitempty"`
+	Site     string   `json:"site,omitempty"`
 	Target   *Target  `json:"target,omitempty"`
 	Plan     []string `json:"plan,omitempty"`
 	Events   []Event  `json:"events,omitempty"`
@@ -108,8 +114,17 @@ func (a *App) call(x appIn) (appOut, error) {
 			return appOut{}, err
 		}
 		return a.keep(s), nil
+	case "setup.own":
+		site, email := Own(a.Mine)
+		return appOut{Site: site, Email: email}, nil
 	case "setup.hosts":
 		return appOut{Hosts: Hosts(a.Config)}, nil
+	case "setup.packages":
+		if err := ValidHost(x.Host); err != nil {
+			return appOut{}, err
+		}
+		found, err := Packages(ctx, a.Run, x.Host)
+		return appOut{Packages: found}, err
 	case "setup.probe":
 		if err := ValidHost(x.Host); err != nil {
 			return appOut{}, err
@@ -122,9 +137,16 @@ func (a *App) call(x appIn) (appOut, error) {
 		if err != nil {
 			return appOut{Target: &t, Error: err.Error()}, nil
 		}
+		if x.Remote && x.Package != "" {
+			version, err := inspect(ctx, a.Run, t, x.Package)
+			if err != nil {
+				return appOut{Target: &t, Error: err.Error()}, nil
+			}
+			plan[0] = "install securl " + version + " from " + x.Package + " on " + x.Host + " with sudo, which asks you in the terminal window"
+		}
 		return appOut{Target: &t, Plan: plan}, nil
 	case "setup.start":
-		return appOut{Running: true}, a.start(x.Machines)
+		return appOut{Running: true}, a.start(x.Machines, x.Own)
 	case "setup.events":
 		return a.since(x.After), nil
 	case "setup.stop":
@@ -156,11 +178,11 @@ func (a *App) keep(s Settings) appOut {
 	return appOut{Email: s.Email, Channel: s.Channel}
 }
 
-func (a *App) start(machines []Choice) error {
+func (a *App) start(machines []Choice, own bool) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	switch {
-	case a.settings == nil:
+	case a.settings == nil && !own:
 		return errors.New("connect to Zulip first")
 	case a.running:
 		return errors.New("a setup is running already")
@@ -186,7 +208,11 @@ func (a *App) start(machines []Choice) error {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a.stop, a.events, a.picture, a.failed, a.running = cancel, nil, nil, "", true
-	s := Session{Settings: *a.settings, Files: a.Files, Run: a.Run, Window: a.Window, Binary: a.Binary, Peer: peerCheck, HTTP: a.HTTP}
+	var settings Settings
+	if !own {
+		settings = *a.settings
+	}
+	s := Session{Settings: settings, Own: own, Files: a.Files, Run: a.Run, Window: a.Window, Binary: a.Binary, Peer: peerCheck, HTTP: a.HTTP}
 	go func() {
 		defer cancel()
 		err := s.Start(ctx, machines, a.note)
@@ -229,7 +255,7 @@ func (a *App) since(n int) appOut {
 
 // Desktop is the App of the program that runs: what it brings is beside it, in its bundle.
 func Desktop() *App {
-	a := &App{Run: SSH, Window: Window, Binary: "/usr/local/bin/securl"}
+	a := &App{Run: SSH, Window: Window, Binary: "/usr/local/bin/securl", Mine: config.DefaultPath()}
 	if exe, err := os.Executable(); err == nil {
 		a.Files = filepath.Join(filepath.Dir(exe), "..", "Resources", "setup")
 	}

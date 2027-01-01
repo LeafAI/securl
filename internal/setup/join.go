@@ -27,7 +27,8 @@ import (
 // message is one line between the app and a machine.
 type message struct {
 	Error    string        `json:"error,omitempty"`
-	Settings *Settings     `json:"settings,omitempty"` // app: the channel to use
+	Settings *Settings     `json:"settings,omitempty"` // app: the channel to use; a machine that was asked for its own: that
+	Own      bool          `json:"own,omitempty"`      // app: go on with the channel that this machine has
 	Computer []byte        `json:"computer,omitempty"` // machine: its public key, when its vault is open
 	Host     string        `json:"host,omitempty"`
 	Lead     bool          `json:"lead,omitempty"` // app: show a code for these peers
@@ -105,6 +106,7 @@ type Machine struct {
 	Passphrase func(label string) (string, error)                 // without echo
 	Confirm    func(question string) bool                         // y or not
 	Start      func(ctx context.Context, passphrase string) error // starts the daemon anew and opens its vault
+	Open       func(ctx context.Context, passphrase string) error // opens the vault of the daemon as it runs
 	HTTP       *http.Client
 	Every      time.Duration
 	TestTTL    time.Duration
@@ -128,8 +130,11 @@ func (m Machine) join(ctx context.Context, w *wire) error {
 	if err != nil {
 		return err
 	}
+	if first.Own {
+		return m.joinWithOwn(ctx, w)
+	}
 	if first.Settings == nil {
-		return errors.New("no settings came")
+		return errors.New(noSettings)
 	}
 	s := *first.Settings
 	if err := s.Validate(); err != nil {
@@ -213,8 +218,13 @@ func (m Machine) join(ctx context.Context, w *wire) error {
 	if err := m.Start(ctx, pass); err != nil {
 		return fmt.Errorf("starting the daemon: %w", err)
 	}
+	return m.try(ctx, w, reg.With(d))
+}
+
+// try sends a test request to the devices, which ends the setup of this machine.
+func (m Machine) try(ctx context.Context, w *wire, reg *devicehub.Registry) error {
 	m.say("Sent a test request to your phone: approve it there.")
-	asker := devicehub.Asker{Registry: reg.With(d), HTTP: m.HTTP, Every: m.Every}
+	asker := devicehub.Asker{Registry: reg, HTTP: m.HTTP, Every: m.Every}
 	if _, _, err := asker.Ask(ctx, device.Request{Host: m.Host, Title: "Test of " + m.Host, Mode: "test", Round: 1,
 		Detail: "securl is set up on this machine. Approving or rejecting this changes nothing."}, m.TestTTL); err != nil {
 		return fmt.Errorf("the test request was not answered (everything else is in place): %w", err)
@@ -430,6 +440,15 @@ type Progress struct {
 // Gather is the app's side: it brings the machines together under one code. The first connection is of this computer, whose window asks
 // the person to compare the digits. proxies has the proxy of each machine that needs one, in the same order. The caller closes the connections, which also ends a Gather that waits.
 func Gather(s Settings, proxies []string, conns []Conn, show func(Progress)) error {
+	return gather(&s, proxies, conns, show)
+}
+
+// GatherOwn is Gather with the channel that this computer has already. Its person types the passphrase of its vault, and no account.
+func GatherOwn(proxies []string, conns []Conn, show func(Progress)) error {
+	return gather(nil, proxies, conns, show)
+}
+
+func gather(s *Settings, proxies []string, conns []Conn, show func(Progress)) error {
 	if len(conns) == 0 || len(conns) > device.MaxPeers+1 {
 		return fmt.Errorf("choose between 1 and %d machines", device.MaxPeers+1)
 	}
@@ -460,8 +479,29 @@ func Gather(s Settings, proxies []string, conns []Conn, show func(Progress)) err
 	for i, c := range conns {
 		wires[i] = newWire(c)
 	}
+	own := s == nil
+	if own {
+		if err := wires[0].send(message{Own: true}); err != nil {
+			return abort(err)
+		}
+		m, err := wires[0].next()
+		if err != nil && strings.Contains(err.Error(), noSettings) {
+			err = errors.New("securl on this computer is older than this app: choose its new package")
+		}
+		if err == nil && (m.Settings == nil || len(m.Computer) == 0) {
+			err = errors.New("this computer did not say what it uses")
+		}
+		if err != nil {
+			return abort(err)
+		}
+		s, hosts[0] = m.Settings, device.Peer{Computer: m.Computer, Host: m.Host}
+		tell(Progress{Host: m.Host, Ready: true})
+	}
 	if err := each(func(i int, w *wire) error {
-		mine := s
+		if i == 0 && own { // it came first, with its own channel
+			return nil
+		}
+		mine := *s
 		mine.Proxy = ""
 		if i < len(proxies) {
 			mine.Proxy = proxies[i]

@@ -83,6 +83,16 @@ func run(t *testing.T, chat *chatfake.Server, show func(Progress), boxes ...*box
 
 func runWith(t *testing.T, chat *chatfake.Server, proxies []string, show func(Progress), boxes ...*box) (gather error, joins []error) {
 	t.Helper()
+	return runBy(t, chat, func(conns []Conn, show func(Progress)) error { return Gather(joinSettings, proxies, conns, show) }, show, boxes...)
+}
+
+func runOwn(t *testing.T, chat *chatfake.Server, proxies []string, show func(Progress), boxes ...*box) (gather error, joins []error) {
+	t.Helper()
+	return runBy(t, chat, func(conns []Conn, show func(Progress)) error { return GatherOwn(proxies, conns, show) }, show, boxes...)
+}
+
+func runBy(t *testing.T, chat *chatfake.Server, bring func([]Conn, func(Progress)) error, show func(Progress), boxes ...*box) (gather error, joins []error) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	var conns []Conn
@@ -93,7 +103,7 @@ func runWith(t *testing.T, chat *chatfake.Server, proxies []string, show func(Pr
 		conns = append(conns, here)
 		wg.Go(func() { joins[i] = b.Join(ctx, there); there.Close() })
 	}
-	gather = Gather(joinSettings, proxies, conns, func(p Progress) {
+	gather = bring(conns, func(p Progress) {
 		if p.Code != "" {
 			go func() {
 				if d := scan(ctx, t, chat, p.Code); d != "" {

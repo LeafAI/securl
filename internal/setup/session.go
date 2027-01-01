@@ -17,12 +17,14 @@ import (
 type Choice struct {
 	Host    string `json:"host"`
 	Package string `json:"package,omitempty"` // a package file to install instead of what the app brings
+	Remote  bool   `json:"remote,omitempty"`  // Package is a file of that machine, and not of this computer
 	Proxy   string `json:"proxy,omitempty"`   // how this machine reaches Zulip
 }
 
 // Session is one setup, as the app runs it.
 type Session struct {
 	Settings Settings
+	Own      bool                                                  // go on with the channel that this computer has, instead of Settings
 	Files    string                                                // the directory of what the app brings: securl_macos.pkg, securl_linux_<arch>
 	Run      Runner                                                // ssh
 	Window   func(ctx context.Context, title, script string) error // opens a terminal window that runs a shell script
@@ -96,7 +98,11 @@ func (s Session) Start(ctx context.Context, chosen []Choice, show func(Event)) e
 	for i, c := range chosen {
 		proxies[i] = c.Proxy
 	}
-	return Gather(s.Settings, proxies, conns, func(p Progress) {
+	gather := func(show func(Progress)) error { return Gather(s.Settings, proxies, conns, show) }
+	if s.Own {
+		gather = func(show func(Progress)) error { return GatherOwn(proxies, conns, show) }
+	}
+	return gather(func(p Progress) {
 		switch {
 		case p.Code != "":
 			show(Event{Step: "code", Text: p.Code})
@@ -147,6 +153,9 @@ func (s Session) reach(ctx context.Context, sock string, c Choice, show func(Eve
 
 // prepare installs what needs no password and returns what the terminal window runs. Nothing secret is in it.
 func (s Session) prepare(ctx context.Context, sock string, c Choice) (script, title string, err error) {
+	if c.Host == "" && c.Package == "" && s.Own {
+		return "exec " + quote(s.Binary) + " setup join --socket " + quote(sock) + "\n", "this computer", nil
+	}
 	if c.Host == "" {
 		pkg := c.Package
 		if pkg == "" {
@@ -166,6 +175,11 @@ func (s Session) prepare(ctx context.Context, sock string, c Choice) (script, ti
 	if _, err := t.Plan(c.Package); err != nil {
 		return "", "", err
 	}
+	if c.Remote {
+		if _, err := inspect(ctx, s.Run, t, c.Package); err != nil {
+			return "", "", err
+		}
+	}
 	// The socket of this machine appears over there, in a directory that only its user can enter.
 	b, err := s.Run(ctx, c.Host, `umask 077; mktemp -d /tmp/securl-setup-XXXXXX`, nil)
 	remote := strings.TrimSpace(string(b))
@@ -183,12 +197,15 @@ func (s Session) prepare(ctx context.Context, sock string, c Choice) (script, ti
 			return "", "", err
 		}
 	} else {
-		data, err := os.ReadFile(c.Package)
-		if err != nil {
-			return "", "", err
-		}
 		file := remote + "/securl" + filepath.Ext(c.Package)
-		if _, err := s.Run(ctx, c.Host, "cat > "+file, data); err != nil {
+		copying, data := remoteFile(c.Package)+`; cp -- "$f" `+file, []byte(nil)
+		if !c.Remote {
+			copying = "cat > " + file
+			if data, err = os.ReadFile(c.Package); err != nil {
+				return "", "", err
+			}
+		}
+		if _, err := s.Run(ctx, c.Host, copying, data); err != nil {
 			return "", "", fmt.Errorf("copying the package: %w", err)
 		}
 		there = "/usr/bin/securl"
