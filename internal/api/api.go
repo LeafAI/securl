@@ -43,6 +43,9 @@ const (
 type Envelope struct {
 	Sealed string `json:"sealed"`
 	Nonce  string `json:"nonce"`
+	// Phone and Signature are of the paired phone that gave the answer (package approver). The web page sends neither.
+	Phone     string `json:"phone,omitempty"`
+	Signature string `json:"sig,omitempty"`
 }
 
 // Submission is the decrypted content of one round.
@@ -139,6 +142,7 @@ type Round struct {
 	// in the link, and is wiped as soon as the round has been used.
 	password []byte
 	made     time.Time // when the link of this round was made
+	check    func(Envelope) error
 
 	mu       sync.Mutex
 	status   Status
@@ -180,6 +184,9 @@ func (r *Round) Password() []byte {
 	defer r.mu.Unlock()
 	return r.password
 }
+
+// Check makes fn decide whether an answer that opened is taken, by who gave it. It is set before the round's link is sent.
+func (r *Round) Check(fn func(Envelope) error) { r.check = fn }
 
 // wipe destroys the one-shot password: it has done its job once the round's submission was accepted.
 func (r *Round) wipe() {
@@ -336,12 +343,18 @@ func (s *Server) take(r *Round, body []byte, q *url.Values) (int, string) {
 	s.mu.Lock()
 	factor := s.factor
 	s.mu.Unlock()
-	plain, ok := r.open(outer, factor, s.now())
+	env, plain, ok := r.open(outer, factor, s.now())
 	zero(outer)
 	if !ok {
 		// One answer for every way a seal can fail (not sealed, wrong password, other round or site, tampering), so
 		// that a probing client learns nothing about which layer rejected it.
 		return http.StatusBadRequest, "submission refused"
+	}
+	if r.check != nil {
+		if err := r.check(env); err != nil {
+			zero(plain)
+			return http.StatusForbidden, err.Error()
+		}
 	}
 	var sub Submission
 	if err := json.Unmarshal(plain, &sub); err != nil {
@@ -368,17 +381,15 @@ func (s *Server) take(r *Round, body []byte, q *url.Values) (int, string) {
 
 // open takes the OpenPGP-decrypted envelope and opens the seal under this round's password, bound to this round's
 // site, step and number and to the envelope's nonce. It reports false for anything but a valid seal for this round.
-func (r *Round) open(outer []byte, factor Factor, now time.Time) ([]byte, bool) {
+func (r *Round) open(outer []byte, factor Factor, now time.Time) (env Envelope, plain []byte, ok bool) {
 	made := r.made
-	var env Envelope
 	if err := json.Unmarshal(outer, &env); err != nil || env.Sealed == "" || env.Nonce == "" {
-		return nil, false
+		return env, nil, false
 	}
 	r.mu.Lock()
 	pw := r.password
 	r.mu.Unlock()
 	c := seal.Context{Site: r.Site, Mode: r.Mode, Round: r.N, Nonce: env.Nonce}
-	var plain []byte
 	var err error
 	if factor != nil {
 		plain, err = seal.OpenWithFactor(pw, factor.Window(made, now), c, env.Sealed)
@@ -386,9 +397,9 @@ func (r *Round) open(outer []byte, factor Factor, now time.Time) ([]byte, bool) 
 		plain, err = seal.Open(pw, c, env.Sealed)
 	}
 	if err != nil {
-		return nil, false
+		return env, nil, false
 	}
-	return plain, true
+	return env, plain, true
 }
 
 // validate checks an opened answer; q is the query it was posted with, nil when it was not posted here.

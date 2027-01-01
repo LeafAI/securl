@@ -65,6 +65,8 @@ type LinkParams struct {
 	// address leaves both out, so the links of every other step are unchanged.
 	Authorize string `json:"a,omitempty"`
 	IDPHost   string `json:"h,omitempty"`
+	// About is what the paired app shows of the request (package approver): it names the site too, so it is hidden with it.
+	About map[string]string `json:"x,omitempty"`
 }
 
 var errLink = errors.New("link parameters cannot be opened")

@@ -24,6 +24,7 @@ import (
 	"github.com/LeafAI/securl/internal/keyring"
 	"github.com/LeafAI/securl/internal/netguard"
 	"github.com/LeafAI/securl/internal/notify"
+	"github.com/LeafAI/securl/internal/phonelink"
 	"github.com/LeafAI/securl/internal/ratelimit"
 	"github.com/LeafAI/securl/internal/session"
 	"github.com/LeafAI/securl/internal/site"
@@ -79,7 +80,8 @@ type Server struct {
 	links   flow.Notifier // protected links only
 	origin  notify.Origin
 	tunnels flow.TunnelStarter
-	answers flow.Answers // nil: tunnels only
+	answers flow.Answers   // nil: tunnels only
+	hub     *phonelink.Hub // nil: phones do not connect (config.Approver)
 	log     func(string, ...any)
 	audit   *audit.Log
 	limiter *ratelimit.Limiter
@@ -187,6 +189,9 @@ func New(cfg *config.Config, opt Options) (*mcp.Server, *Server, error) {
 		return nil, nil, err
 	}
 	s.tunnels = ts
+	if cfg.Approver.On() {
+		s.hub = phonelink.NewHub()
+	}
 	s.unlocker = newUnlocker(s)
 	s.vault = opt.Vault
 	if s.vault == nil {

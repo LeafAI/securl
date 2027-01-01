@@ -6,7 +6,7 @@
 // (parameter "t"), a code typed by the person (a long-period TOTP code from their authenticator) is stretched
 // (PBKDF2) and mixed into the AES key as well; the code itself is never sent anywhere.
 (function () {
-  const PAGE_VERSION = '6';
+  const PAGE_VERSION = '7';
   const $ = (id) => document.getElementById(id);
 
   // Refuse to run inside a frame (a hostile page could otherwise overlay or frame it).
@@ -65,6 +65,7 @@
   const ROUND = /^[1-9][0-9]{0,3}$/;
   const IMAGE_URL = /^data:image\/(png|jpeg|gif);base64,[A-Za-z0-9+/]+=*$/;
   const LINK_VERSION = '2';
+  const LINK_VERSION_APP = '3'; // answered in the paired app only: this page shows no form for it
   const SEAL_PREFIX = 'v1.';
   const SEAL_LABEL = 'securl/seal/v1';
   const SEAL_PREFIX_FACTOR = 'v2.';
@@ -808,7 +809,10 @@
   // start accepts a link. A plain link goes straight to the form. An encrypted link first shows only the key code (what
   // the person compares with the message) and the unlock box: nothing about the site or the tunnel is shown, and the page
   // may not yet talk to any address, until the right code has been typed.
-  async function start(p) {
+  async function start(raw) {
+    const p = paramsFrom(raw);
+    $('app').hidden = true;
+    if (p.has('as') && offerApp(raw, p.get('v') === LINK_VERSION_APP)) return;
     try {
       const parsed = await parse(p);
       if (parsed.locked) {
@@ -826,6 +830,36 @@
       $('paste').hidden = false;
       say(String((e && e.message) || e), 'bad');
     }
+  }
+
+  // ---- the paired app ----
+  // appAddress is the address that opens the Securl Approver app with this link, or '' for text that is not a link's fragment. The
+  // text is handed over unchanged: the app checks the signature over exactly these characters.
+  function appAddress(raw) {
+    raw = raw.replace(/^#/, '');
+    return /^[A-Za-z0-9%&=._~*+-]+$/.test(raw) ? 'securl-approver://request?' + raw : '';
+  }
+  // ---- end of the paired app ----
+
+  // offerApp shows the button that opens the app. It says whether the page has nothing more to do: only the app can answer this link.
+  function offerApp(raw, only) {
+    const address = appAddress(raw);
+    if (!address) return false;
+    $('app-only').hidden = !only;
+    $('app-too').hidden = only;
+    $('app-link').href = address;
+    $('app-copy').onclick = async () => {
+      try { await navigator.clipboard.writeText(address); say('Copied. Open the app and press Paste.'); }
+      catch (e) { say('This browser does not let the page copy. Copy the link from the message instead.', 'bad'); }
+    };
+    $('app').hidden = false;
+    if (only) {
+      ctx = null;
+      $('paste').hidden = $('main').hidden = $('unlock').hidden = true;
+      document.title = $('title').textContent = 'Open in the app';
+      $('sub').textContent = 'You paired a phone with securl, so this request is answered in the Securl Approver app.';
+    }
+    return only;
   }
 
   function showLocked() {
@@ -896,13 +930,13 @@
     $('link').value = ''; // the link carries the key and tunnel address: do not leave it in the page
     if (i < 0) { say('That does not look like a login link.', 'bad'); return; }
     say('');
-    start(paramsFrom(v.slice(i)));
+    start(v.slice(i));
   });
 
   if (location.hash.length > 1) {
-    const p = paramsFrom(location.hash);
+    const raw = location.hash;
     history.replaceState(null, '', location.pathname + location.search);
-    start(p);
+    start(raw);
   } else {
     $('paste').hidden = false;
   }

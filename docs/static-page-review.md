@@ -35,6 +35,9 @@ anything leaves the browser. The SSH tunnel provider that carries the ciphertext
 | 14 | Info | The page could be indexed; favicon 404. | `noindex,nofollow`, `robots.txt` (`Disallow: /`), inline empty favicon, `.nojekyll`. | `TestPagesSiteMatchesTheEmbeddedPage` |
 | 15 | Info | **Verifiability of the hosted copy.** | `scripts/build-pages.sh` publishes the files byte-for-byte as embedded in the binary plus `SHA256SUMS`; `securl page` prints the same sums. | `TestPagesSiteMatchesTheEmbeddedPage` |
 
+Added since (page version 7, not part of the review above): for a link of version 3 the page shows no form, only a link that opens the
+paired app with the same parameters (`docs/APPROVER.md`). It makes that link only from characters a link of securl can have.
+
 ## Decisions worth knowing
 
 * **No Subresource Integrity.** I tried it. Chromium refuses integrity checks on `file://` resources, so the page

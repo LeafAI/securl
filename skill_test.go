@@ -66,11 +66,12 @@ func TestEverySecurlCommandInTheSkillExists(t *testing.T) {
 	known := map[string]bool{
 		"config": true, "vault": true, "doctor": true, "page": true, "version": true,
 		// the tools, as commands
-		"session": true, "approvals": true, "ssh": true, "site": true, "db": true, "archery": true, "telegram": true, "zulip": true, "dingtalk": true, "redis": true, "rocketmq": true, "request": true, "serve": true, "daemon": true, "unlock": true,
+		"session": true, "approvals": true, "ssh": true, "site": true, "db": true, "archery": true, "telegram": true, "zulip": true, "dingtalk": true, "redis": true, "rocketmq": true, "request": true, "serve": true, "daemon": true, "unlock": true, "approver": true,
 	}
 	sub := map[string]map[string]bool{
 		"config":    {"init": true, "site": true, "show": true, "get": true, "set": true, "unset": true, "totp": true, "path": true, "db": true, "telegram": true, "zulip": true, "dingtalk": true, "redis": true, "rocketmq": true},
 		"vault":     {"init": true, "status": true, "passwd": true, "migrate": true},
+		"approver":  {"activate": true, "pair": true, "list": true, "remove": true, "web": true},
 		"session":   {"open": true, "wait": true, "list": true, "close": true},
 		"approvals": {"status": true, "end": true, "policy": true},
 		"ssh":       {"key-list": true, "env": true, "generate": true, "import": true, "export": true, "list": true, "public": true, "policy": true, "delete": true},

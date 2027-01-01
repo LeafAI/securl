@@ -23,6 +23,7 @@ func (s *Server) openCore() error {
 	if err := session.Migrate(s.vault, s.cfg.Security.AuthorizationTTL(), time.Now()); err != nil {
 		return err
 	}
+	s.restorePhones()
 	linkSrc, sealSrc, err := s.cfg.Security.Sources(s.vault)
 	if err != nil {
 		return err
@@ -76,6 +77,7 @@ func (s *Server) openCore() error {
 		Keys:             c.keys,
 		Notifier:         s.links, Origin: s.origin, LinkViaAgent: s.linkViaAgent(), Tunnels: s.tunnels, Answers: s.answers, PageURL: s.cfg.Web.PageURL, TTL: s.cfg.Web.TTL, Log: s.log,
 		Admit: s.admit, OnRound: s.onRound, OnTunnel: s.onTunnel, Unlock: unlock, Seal: sealing,
+		Approver: s.phones, OnPhone: s.onPhone, Direct: s.direct(),
 	})
 	c.closer = newCloser(s, c, unlock, sealing)
 	c.ssh = newSSHApprover(s, c, unlock, sealing)

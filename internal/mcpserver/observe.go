@@ -29,7 +29,7 @@ func (s *Server) admit(d site.Driver, base *url.URL, reason string) error {
 
 // onRound audits each message sent to a person: a login with a second factor shows up as two rounds.
 func (s *Server) onRound(f *flow.Flow, mode string, round int) {
-	s.audit.Record(audit.Event{Event: "human_round", Site: f.Site, Host: f.Base.Host, Mode: mode, Round: round, Delivery: s.delivery()})
+	s.audit.Record(audit.Event{Event: "human_round", Site: f.Site, Host: f.Base.Host, Mode: mode, Round: round, Delivery: s.delivery(f)})
 }
 
 // linkViaAgent reports whether login links go back to the agent: the owner switched it on and there is no delivery bot.
@@ -39,7 +39,10 @@ func (s *Server) linkViaAgent() bool {
 }
 
 // delivery says, for the audit log, how the link of a round reached the person. It names the route, never the link.
-func (s *Server) delivery() string {
+func (s *Server) delivery(f *flow.Flow) string {
+	if f != nil && f.Direct() {
+		return "phone"
+	}
 	if s.cfg.ZulipLinks != nil {
 		return "zulip"
 	}
