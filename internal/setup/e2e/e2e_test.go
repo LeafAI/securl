@@ -123,6 +123,9 @@ func TestTwoMachinesFromNothing(t *testing.T) {
 
 	hereHome, hereEnv := home(t, bin)
 	thereHome, thereEnv := home(t, nil)
+	// A machine keeps the name that its person gave it.
+	os.MkdirAll(filepath.Join(thereHome, "cfg/securl"), 0o700)
+	os.WriteFile(filepath.Join(thereHome, "cfg/securl/config.yaml"), []byte("identity: my-server\n"), 0o600)
 	srv := sshtest.Start(t, "SetEnv "+strings.Join(thereEnv, " "))
 	conf := filepath.Join(files, "ssh_config")
 	os.WriteFile(conf, fmt.Appendf(nil, "Host server\n  HostName 127.0.0.1\n  Port %d\n  User %s\n  IdentityFile %s\n  StrictHostKeyChecking no\n  UserKnownHostsFile /dev/null\n  LogLevel ERROR\n", srv.Port, srv.User, srv.Key), 0o600)
@@ -182,6 +185,9 @@ func TestTwoMachinesFromNothing(t *testing.T) {
 	}
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(screens["server"], "ready on my-server") {
+		t.Error("the server lost its name")
 	}
 	if a, b := <-digits, <-digits; a != b || len(a) != 6 {
 		t.Errorf("the digits differ: %q %q", a, b)

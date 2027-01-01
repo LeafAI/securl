@@ -60,10 +60,14 @@ func runSetup(args []string) int {
 			return strings.EqualFold(strings.TrimSpace(s), "y")
 		},
 		Start: func(ctx context.Context, pass string) error { return startAndUnlock(ctx, path, pass) }}
-	if o, err := notify.LocalOriginWith(notify.OriginOptions{}); err == nil {
+	cfg, err := config.Load(path)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "securl setup: config: %v\n", err)
+		return 3
+	}
+	if o, err := notify.LocalOriginWith(notify.OriginOptions{Hostname: cfg.Identity}); err == nil {
 		m.Host = o.Hostname
 	}
-	var err error
 	switch {
 	case len(rest) == 0:
 		err = setupHere(ctx, m, in)
