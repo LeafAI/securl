@@ -156,7 +156,9 @@ A program that asks for a signature waits while you are sent a link; type `APPRO
 policy `ask` (the default) the key then signs until the SSH approvals expire (`securl approvals status`), for **any** program of
 your user; `always-ask` asks every time; `allow` never asks. Use `always-ask` for keys to hosts that matter. The usual limits
 on how often a person is asked apply. Approval needs a DingTalk or Zulip link bot. The agent lists keys and signs, and does
-nothing else: it serves no password, token or code. The daemon removes its sockets when it stops, and makes one again if its file
+nothing else: it serves no password, token or code. While the vault is locked the keys are still listed, with
+`[securl is locked, run: securl unlock]` after each name, and nothing is signed. Their public halves and names are kept for this in
+`ssh-public-keys.json` beside the vault. The daemon removes its sockets when it stops, and makes one again if its file
 is deleted while it runs; `securl approvals status` says whether the SSH socket can be reached.
 
 ## Build one platform on GitHub

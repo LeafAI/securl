@@ -173,7 +173,7 @@ func TestTheAppAgainstARealServer(t *testing.T) {
 	}
 
 	set("approve")
-	ids := app.Identities()
+	ids, _ := app.Identities()
 	if _, err := app.Sign(ctx, ids[0].Public.Marshal(), []byte("data"), sshagent.Caller{}); err != nil {
 		fail("an SSH signature that was approved in the app: %v", err)
 	}

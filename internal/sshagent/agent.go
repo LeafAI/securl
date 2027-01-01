@@ -26,8 +26,8 @@ type Caller struct {
 
 // Signer holds the keys.
 type Signer interface {
-	// Identities are the keys on offer: none while the vault is locked.
-	Identities() []Identity
+	// Identities are the keys on offer. An error tells the program that there is a reason for having none.
+	Identities() ([]Identity, error)
 	// Sign signs data with the key whose public part is blob, or refuses.
 	Sign(ctx context.Context, blob, data []byte, from Caller) (*ssh.Signature, error)
 }
@@ -42,7 +42,11 @@ type session struct {
 
 func (s *session) List() ([]*agent.Key, error) {
 	var out []*agent.Key
-	for _, id := range s.signer.Identities() {
+	ids, err := s.signer.Identities()
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
 		out = append(out, &agent.Key{Format: id.Public.Type(), Blob: id.Public.Marshal(), Comment: id.Comment})
 	}
 	return out, nil

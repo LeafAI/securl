@@ -76,19 +76,20 @@ type Options struct {
 }
 
 type Server struct {
-	cfg     *config.Config
-	hc      *http.Client
-	notify  flow.Notifier // operational alerts
-	links   flow.Notifier // protected links only
-	origin  notify.Origin
-	tunnels flow.TunnelStarter
-	answers flow.Answers // nil: tunnels only
-	log     func(string, ...any)
-	audit   *audit.Log
-	limiter *ratelimit.Limiter
-	vault   *vault.Vault
-	db      dbOpener
-	fresh   time.Duration
+	cfg        *config.Config
+	hc         *http.Client
+	notify     flow.Notifier // operational alerts
+	links      flow.Notifier // protected links only
+	origin     notify.Origin
+	tunnels    flow.TunnelStarter
+	answers    flow.Answers // nil: tunnels only
+	log        func(string, ...any)
+	audit      *audit.Log
+	limiter    *ratelimit.Limiter
+	vault      *vault.Vault
+	db         dbOpener
+	publicKeys publicKeys
+	fresh      time.Duration
 
 	// telegramAPI and telegramHTTP are where a test points the Telegram tools at a fake Bot API; the product leaves them empty.
 	telegramAPI  string

@@ -232,10 +232,16 @@ func TestPoliciesLockingAndRefusedRequests(t *testing.T) {
 	}
 
 	e.v.Lock()
-	if list := finished(t, e.start(t, "ssh-add", "-L"), false); strings.Contains(list, "ci@test") {
-		t.Fatalf("a locked vault offers keys: %s", list)
+	if list := finished(t, e.start(t, "ssh-add", "-L"), true); !strings.Contains(list, "ci@test [securl is locked, run: securl unlock]") {
+		t.Fatalf("a locked vault does not say why it will not sign: %s", list)
 	}
 	finished(t, e.sign(t, free), false)
+	if err := os.Remove(filepath.Join(e.v.Dir(), "ssh-public-keys.json")); err != nil {
+		t.Fatal(err)
+	}
+	if list := finished(t, e.start(t, "ssh-add", "-L"), false); strings.Contains(list, "no identities") {
+		t.Fatalf("a locked vault looks empty: %s", list)
+	}
 }
 
 func TestTheModeOfTheSSHKindOverridesALooserKeyAndEndsAlone(t *testing.T) {
@@ -341,6 +347,15 @@ func TestSSHLogsInWithAKeyHeldBySecurl(t *testing.T) {
 	if out := finished(t, waiting, true); !strings.Contains(out, "logged-in") {
 		t.Fatalf("%s\n%s", out, serverLog.String())
 	}
+
+	// A person who runs ssh without -v reads the reason.
+	e.v.Lock()
+	out := finished(t, e.start(t, "ssh", "-F", "/dev/null", "-p", port, "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+		"-o", "BatchMode=yes", "-o", "IdentityFile=none", "-o", "IdentityAgent="+e.sock, me.Username+"@127.0.0.1", "echo", "logged-in"), false)
+	if !strings.Contains(out, "run: securl unlock") {
+		t.Errorf("ssh does not say that securl is locked: %s", out)
+	}
+	t.Logf("%s", out)
 }
 
 // The same key kept twice is used under the stricter of its two policies.
