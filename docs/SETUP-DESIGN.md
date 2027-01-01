@@ -37,8 +37,8 @@ of securl, and shows the plan. ssh runs with the person's own settings, and an u
 | This Mac | the package; macOS asks for an administrator |
 | Linux over SSH | the binary in `~/.local/bin` and a service of that user, so no sudo; or a DEB/RPM file with sudo, in the terminal window |
 
-The app brings securl for these machines with it, built from the same commit, and downloads nothing. The person can choose a package file instead, for a build with private drivers. A machine whose securl came from a package is updated only by a package. An existing
-configuration is completed and never replaced, after a copy was made.
+The app brings securl for these machines with it, built from the same commit, and downloads nothing. The person can choose a package file instead, for a build with private drivers. A machine whose securl came from a package is updated only by a package. In an existing configuration only
+the lines of the Zulip bot change. The terminal window shows them first, and a dated copy of the file is kept.
 
 **5. Vault.** A terminal window opens for each machine and runs one command, `securl setup join`. It makes or opens the vault, takes the Zulip settings,
 starts the daemon and waits for the phone. The bot key goes in over the input of ssh, and never on a command line or in a file.
