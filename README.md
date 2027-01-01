@@ -8,6 +8,10 @@ Secrets are kept in an encrypted vault. One daemon per user holds it; it starts 
 in a terminal (`securl unlock`). The command line and MCP clients all use that daemon. The agent then uses a site through `request`: securl adds the credentials to the request and removes
 them from the answer, so the agent never holds a cookie, a token or a password.
 
+**The easy way, on a Mac:** install the [Securl Approver app](flutter/README.md) and choose "Set up securl". It makes the Zulip bot, installs
+securl on the Mac and on your Linux servers, and pairs your phone. On one machine without a desktop, `securl setup` does the same in the
+terminal. [How it works](docs/SETUP-DESIGN.md). The rest of this page does it by hand.
+
 First get the `securl` binary. Pick the way that fits the machine (`go version` tells you):
 
 **Go 1.21 or newer, for a Go developer:** install it directly. securl needs Go 1.27.5, and Go downloads that
@@ -800,7 +804,7 @@ securl archery run-sql --url https://archery.corp.example --instance x --databas
 - Every command, by the tool it runs: `securl session open|wait|list|close`, `securl site list`, `securl request`, `securl db
   targets|query|exec`, `securl telegram targets|send|read`, `securl zulip targets|send|read|follow`, `securl dingtalk targets|send`, `securl redis targets|query|exec`, `securl rocketmq targets|read`, `securl approvals status|end|policy`, `securl ssh key-list` and `securl archery instances|groups|query|run-sql|wait|workflow-status|cancel`. `securl session close`
   asks a person to confirm and waits for them. The flags of a command are `securl <group> <command> --help`. Besides the
-  tools: `securl ssh generate|import|export|policy|delete|list|public|env`, `securl vault init|status|passwd|migrate`, `securl device add|list|remove`, `securl unlock`, `securl daemon` (and `status`, `install`, `uninstall`),
+  tools: `securl ssh generate|import|export|policy|delete|list|public|env`, `securl vault init|status|passwd|migrate`, `securl device add|list|remove`, `securl setup`, `securl unlock`, `securl daemon` (and `status`, `install`, `uninstall`),
   `securl doctor`, `securl config ...`, `securl page [dir]` (write the login page to a directory, to host it yourself),
   `securl serve` and `securl version`. `-config <file>` and `--no-daemon` may stand anywhere; `--wait=false` makes a command
   that would wait for a person print the pending answer and exit `4` at once.

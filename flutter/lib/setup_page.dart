@@ -1,0 +1,316 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:securl_core/securl_core.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'main.dart';
+import 'model.dart';
+
+/// Only a Mac can set machines up for now.
+bool get canSetUp => Platform.isMacOS;
+
+/// Asks the person for a file. Null when they chose none.
+typedef PickFile = Future<String?> Function();
+
+Future<String?> pickPackage() => const MethodChannel('securl/files').invokeMethod<String>('package');
+
+class Machine {
+  Machine(this.host);
+  final String host; // '' is this computer
+  String? package, trouble;
+  List<String>? plan;
+  bool looking = false;
+  String get name => host.isEmpty ? 'This computer' : host;
+  bool get ready => host.isEmpty || plan != null;
+}
+
+/// Zulip, then the machines, then their terminal windows and the phone.
+class SetupPage extends StatefulWidget {
+  const SetupPage(this.core, {this.pick = pickPackage, this.every = const Duration(milliseconds: 700), super.key});
+  final SecurlCore core;
+  final PickFile pick;
+  final Duration every;
+  @override
+  State<SetupPage> createState() => _SetupPageState();
+}
+
+enum _Step { zulip, machines, run }
+
+class _SetupPageState extends State<SetupPage> {
+  var _step = _Step.zulip;
+  bool _busy = false, _ownBot = false;
+  String? _error;
+
+  final _text = <String, TextEditingController>{};
+  TextEditingController _field(String n) => _text.putIfAbsent(n, TextEditingController.new);
+
+  String _channel = '', _bot = '';
+  List<String> _hosts = [];
+  final _machines = [Machine('')];
+
+  Timer? _timer;
+  final _said = <Json>[];
+  Uint8List? _code;
+  String? _digits;
+  bool _running = false, _started = false;
+
+  bool get _finished => _started && !_running && _error == null;
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    if (_running) widget.core.call('setup.stop');
+    for (final c in _text.values) {
+      c.clear();
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _try(Future<void> Function() fn) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await fn();
+    } catch (e) {
+      _error = describe(e);
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _connect() => _try(() async {
+        String v(String n) => _field(n).text.trim();
+        var site = v('site');
+        if (!site.contains('://')) site = 'https://$site';
+        final Json out;
+        if (_ownBot) {
+          out = await widget.core.call('setup.bot',
+              {'site': site, 'email': v('bot'), 'key': v('key'), 'user_id': int.tryParse(v('user')) ?? 0, 'channel': v('channel')});
+          _field('key').clear();
+        } else {
+          final password = _field('password').text;
+          _field('password').clear();
+          try {
+            out = await widget.core.call('setup.connect', {'site': site, 'email': v('email'), 'password': password});
+          } on SecurlException catch (e) {
+            if (e.more['ask_admin'] == true) setState(() => _ownBot = true);
+            rethrow;
+          }
+        }
+        _channel = out['channel'] as String;
+        _bot = out['email'] as String;
+        _hosts = [for (final h in (await widget.core.call('setup.hosts'))['hosts'] as List? ?? []) h as String];
+        _step = _Step.machines;
+      });
+
+  Future<void> _look(Machine m) async {
+    setState(() {
+      m.looking = true;
+      m.trouble = m.plan = null;
+    });
+    try {
+      final out = await widget.core.call('setup.probe', {'host': m.host, 'package': m.package ?? ''});
+      m.plan = [for (final p in out['plan'] as List? ?? []) p as String];
+    } catch (e) {
+      m.trouble = describe(e);
+    }
+    if (mounted) setState(() => m.looking = false);
+  }
+
+  void _toggle(String host, bool on) {
+    setState(() => on ? _machines.add(Machine(host)) : _machines.removeWhere((m) => m.host == host));
+    if (on) _look(_machines.last);
+  }
+
+  Future<void> _choose(Machine m) async {
+    final f = await widget.pick();
+    if (f == null || !mounted) return;
+    setState(() => m.package = f);
+    if (m.host.isNotEmpty) await _look(m);
+  }
+
+  Future<void> _start() => _try(() async {
+        await widget.core.call('setup.start', {
+          'machines': [for (final m in _machines) {'host': m.host, 'package': m.package ?? ''}]
+        });
+        _said.clear();
+        _digits = null;
+        _code = null;
+        _running = _started = true;
+        _step = _Step.run;
+        _timer?.cancel();
+        _timer = Timer.periodic(widget.every, (_) => _listen());
+      });
+
+  Future<void> _listen() async {
+    Json out;
+    try {
+      out = await widget.core.call('setup.events', {'after': _said.length});
+    } on SecurlException catch (e) {
+      out = {...e.more, 'error': e.message};
+    }
+    if (!mounted) return;
+    setState(() {
+      for (final e in out['events'] as List? ?? []) {
+        _said.add(e as Json);
+        if (e['step'] == 'digits') _digits = e['text'] as String;
+      }
+      final p = out['picture'] as String?;
+      _code = p == null ? null : base64Decode(p);
+      _error = out['error'] as String?;
+      _running = out['running'] == true;
+      if (!_running) _timer?.cancel();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Set up securl')),
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: ListView(padding: const EdgeInsets.all(24), children: [
+              if (_error != null) Notice(_error!, icon: Icons.error_outline),
+              ...switch (_step) { _Step.zulip => _zulip(), _Step.machines => _choice(), _Step.run => _run() },
+            ]),
+          ),
+        ),
+      );
+
+  Widget _input(String name, String label, {bool secret = false, String? hint}) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: TextField(
+          key: Key('setup-$name'),
+          controller: _field(name),
+          obscureText: secret,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: InputDecoration(labelText: label, hintText: hint),
+        ),
+      );
+
+  Widget _h(String s) => Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(s, style: Theme.of(context).textTheme.titleLarge));
+
+  List<Widget> _zulip() => [
+        _h('1. A private channel in Zulip'),
+        const Text('securl asks you for approvals through Zulip, a chat service. Everything it sends there is encrypted for your phone.'),
+        const SizedBox(height: 16),
+        OutlinedButton(
+          onPressed: () => launchUrl(Uri.parse('https://zulip.com/new/'), mode: LaunchMode.externalApplication),
+          child: const Text('I have no organization yet: make one in the browser'),
+        ),
+        const SizedBox(height: 16),
+        _input('site', 'Address of your organization', hint: 'https://yourorg.zulipchat.com'),
+        if (!_ownBot) ...[
+          _input('email', 'Your email there'),
+          _input('password', 'Your Zulip password', secret: true),
+          const Text('Used once, to make a bot and a private channel, and then forgotten. If you sign in with Google or GitHub, set a password in Zulip first.'),
+        ] else ...[
+          const Text('Give a generic bot, and a private channel with you and that bot in it.'),
+          _input('bot', 'Email of the bot'),
+          _input('key', 'API key of the bot', secret: true),
+          _input('channel', 'Name of the channel'),
+          _input('user', 'Your own user ID (a number, shown in your Zulip profile)'),
+        ],
+        const SizedBox(height: 16),
+        FilledButton(key: const Key('setup-connect'), onPressed: _busy ? null : _connect, child: Text(_busy ? 'Connecting...' : 'Connect')),
+        TextButton(onPressed: () => setState(() => _ownBot = !_ownBot), child: Text(_ownBot ? 'Make the bot for me' : 'I already have a bot')),
+      ];
+
+  List<Widget> _choice() => [
+        _h('2. Your machines'),
+        Text('The bot $_bot works in the private channel "$_channel".'),
+        const SizedBox(height: 16),
+        _tile(_machines.first),
+        for (final h in _hosts) _tile(_machines.where((m) => m.host == h).firstOrNull ?? Machine(h)),
+        if (_hosts.isEmpty) const Text('No other machines were found in ~/.ssh/config.'),
+        const SizedBox(height: 16),
+        const Notice('A terminal window opens for each machine. You type the passphrase of its vault there. This app never asks for it.', icon: Icons.terminal),
+        const SizedBox(height: 8),
+        FilledButton(
+          key: const Key('setup-start'),
+          onPressed: _busy || _machines.any((m) => !m.ready) ? null : _start,
+          child: Text('Set up ${_machines.length == 1 ? 'this computer' : '${_machines.length} machines'}'),
+        ),
+      ];
+
+  Widget _tile(Machine m) {
+    final on = _machines.contains(m);
+    final plan = m.host.isEmpty
+        ? ['install securl for everybody on this Mac, which asks for your password in the terminal window', 'start its daemon']
+        : m.plan;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          CheckboxListTile(
+            key: Key('machine-${m.host}'),
+            title: Text(m.name),
+            value: on,
+            onChanged: m.host.isEmpty ? null : (v) => _toggle(m.host, v!),
+            secondary: Icon(m.host.isEmpty ? Icons.laptop_mac : Icons.dns),
+          ),
+          if (on)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                if (m.looking) const LinearProgressIndicator(),
+                if (m.trouble != null) Text(m.trouble!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                for (final p in plan ?? const <String>[]) Text('•  $p'),
+                if (m.package != null) Text('Package: ${m.package!.split('/').last}'),
+                Row(children: [
+                  TextButton(onPressed: m.looking ? null : () => _choose(m), child: const Text('Use another package...')),
+                  if (m.host.isNotEmpty) TextButton(onPressed: m.looking ? null : () => _look(m), child: const Text('Look again')),
+                ]),
+              ]),
+            ),
+        ]),
+      ),
+    );
+  }
+
+  static const _words = {
+    'installing': (Icons.download, 'getting ready'),
+    'window': (Icons.terminal, 'its terminal window is open: go on there'),
+    'ready': (Icons.lock_open, 'its vault is open'),
+    'done': (Icons.check_circle, 'is ready'),
+  };
+
+  List<Widget> _run() {
+    final text = Theme.of(context).textTheme;
+    final d = _digits;
+    return [
+      _h(_finished ? 'securl is ready' : '3. Terminal windows and your phone'),
+      for (final e in _said)
+        if (_words[e['step']] case (final icon, final words))
+          ListTile(dense: true, leading: Icon(icon), title: Text('${(e['host'] as String?) ?? 'This computer'}: $words')),
+      if (_code != null) ...[
+        const SizedBox(height: 16),
+        const Text('On your phone, open Securl Approver, choose "Pair a computer" and scan this. Let nobody photograph it.'),
+        const SizedBox(height: 16),
+        Center(child: Container(color: Colors.white, padding: const EdgeInsets.all(12), child: Image.memory(_code!, key: const Key('setup-code'), width: 320, filterQuality: FilterQuality.none))),
+      ],
+      if (d != null && _running) ...[
+        const SizedBox(height: 16),
+        Text('${d.substring(0, 3)} ${d.substring(3)}', key: const Key('setup-digits'), style: text.displayMedium, textAlign: TextAlign.center),
+        const Text('Your phone and the terminal window of this computer must show these digits. Confirm them there, then approve the test requests on your phone.', textAlign: TextAlign.center),
+      ],
+      const SizedBox(height: 24),
+      if (_running) OutlinedButton(onPressed: () => widget.core.call('setup.stop'), child: const Text('Stop')),
+      if (!_running && !_finished)
+        FilledButton(key: const Key('setup-again'), onPressed: () => setState(() => _step = _Step.machines), child: const Text('Back to the machines')),
+      if (_finished) ...[
+        const Text('Agents and the command line can now use securl on these machines. Requests come to your phone.'),
+        const SizedBox(height: 16),
+        FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Done')),
+      ],
+    ];
+  }
+}

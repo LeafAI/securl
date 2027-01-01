@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -29,7 +30,8 @@ func FreePort(t testing.TB) int {
 }
 
 // Start launches sshd on a free port, skipping the test when ssh tooling is unavailable.
-func Start(t testing.TB) *Server {
+// extra are more lines of its configuration.
+func Start(t testing.TB, extra ...string) *Server {
 	t.Helper()
 	for _, bin := range []string{"ssh", "sshd", "ssh-keygen"} {
 		if _, err := exec.LookPath(bin); err != nil {
@@ -49,7 +51,7 @@ func Start(t testing.TB) *Server {
 	os.WriteFile(filepath.Join(dir, "authorized_keys"), pub, 0o600)
 	os.MkdirAll("/run/sshd", 0o755)
 	port := FreePort(t)
-	conf := fmt.Sprintf("Port %d\nListenAddress 127.0.0.1\nHostKey %s/host\nAuthorizedKeysFile %s/authorized_keys\nPidFile %s/sshd.pid\nUsePAM no\nStrictModes no\nPermitRootLogin yes\nPasswordAuthentication no\nAllowTcpForwarding yes\n", port, dir, dir, dir)
+	conf := fmt.Sprintf("Port %d\nListenAddress 127.0.0.1\nHostKey %s/host\nAuthorizedKeysFile %s/authorized_keys\nPidFile %s/sshd.pid\nUsePAM no\nStrictModes no\nPermitRootLogin yes\nPasswordAuthentication no\nAllowTcpForwarding yes\n", port, dir, dir, dir) + strings.Join(append(extra, ""), "\n")
 	os.WriteFile(filepath.Join(dir, "sshd_config"), []byte(conf), 0o600)
 	cmd := exec.Command(sshdPath, "-D", "-e", "-f", filepath.Join(dir, "sshd_config"))
 	if err := cmd.Start(); err != nil {

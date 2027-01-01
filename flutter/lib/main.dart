@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'model.dart';
 import 'pair_page.dart';
 import 'request_page.dart';
+import 'setup_page.dart';
 
 void main() => runApp(ApproverApp(Approver()));
 
@@ -71,6 +72,8 @@ class HomePage extends StatelessWidget {
   const HomePage(this.m, {super.key});
   final Approver m;
 
+  void _setUp(BuildContext c) => Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => SetupPage(m.core)));
+
   void _pair(BuildContext c) => Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => PairPage(m)));
 
   @override
@@ -80,6 +83,7 @@ class HomePage extends StatelessWidget {
     final waiting = m.waiting, missed = m.missed;
     return Scaffold(
       appBar: AppBar(title: const Text('Securl Approver'), actions: [
+        if (canSetUp) TextButton.icon(key: const Key('set-up'), icon: const Icon(Icons.settings_suggest), onPressed: () => _setUp(context), label: const Text('Set up securl')),
         IconButton(key: const Key('pair'), tooltip: 'Pair a computer', icon: const Icon(Icons.add_link), onPressed: () => _pair(context)),
       ]),
       body: RefreshIndicator(
@@ -97,6 +101,10 @@ class HomePage extends StatelessWidget {
             const SizedBox(height: 8),
             const Text('Run "securl device add" on the computer, then scan the code it shows.', textAlign: TextAlign.center),
             const SizedBox(height: 24),
+            if (canSetUp) ...[
+              Center(child: FilledButton(key: const Key('set-up-first'), onPressed: () => _setUp(context), child: const Text('Set up securl on this Mac and your servers'))),
+              const SizedBox(height: 12),
+            ],
             Center(child: FilledButton(key: const Key('pair-first'), onPressed: () => _pair(context), child: const Text('Pair a computer'))),
           ] else if (waiting.isEmpty)
             const Padding(padding: EdgeInsets.symmetric(vertical: 48), child: Center(child: Text('Nothing is waiting for you.'))),

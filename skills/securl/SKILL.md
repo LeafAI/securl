@@ -638,6 +638,11 @@ is there for the next. `securl daemon status` says whether one runs. Every comma
   one for every user at login, and to set `vault.idle_lock` first. On Linux with a DEB/RPM installation, use the user-level
   systemd unit from section 1c instead; do not use the macOS installer commands.
 
+### Setup
+
+`securl setup` sets one machine up in the user's own terminal, and the Securl Approver app on a Mac does it for several. Both ask for secrets:
+you cannot run them. Suggest them when securl is not configured at all.
+
 ### Devices
 
 `securl device add|list|remove` registers the Securl Approver app on the user's phone or computer. Each takes the vault passphrase in the user's
