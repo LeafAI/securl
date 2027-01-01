@@ -1,0 +1,261 @@
+package setup
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/LeafAI/securl/internal/approverapp"
+	"github.com/LeafAI/securl/internal/config"
+	"github.com/LeafAI/securl/internal/devicechannel/chatfake"
+	"github.com/LeafAI/securl/internal/devicehub"
+	"github.com/LeafAI/securl/internal/vault"
+)
+
+const joinPass = "a passphrase long enough to use"
+
+var joinSettings = Settings{Site: "https://chat.example.invalid", Email: "securl-bot@example.invalid", Key: newBotKey, UserID: 7, Channel: "securl-abc"}
+
+type box struct {
+	Machine
+	dir     string
+	mu      sync.Mutex
+	screen  strings.Builder
+	started string
+}
+
+func (b *box) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.screen.Write(p)
+}
+func (b *box) text() string         { b.mu.Lock(); defer b.mu.Unlock(); return b.screen.String() }
+func cheap(dir string) *vault.Vault { return vault.NewWithCost(dir, 1, 8, 1) }
+
+func newBox(t *testing.T, host string, chat *chatfake.Server) *box {
+	t.Helper()
+	b := &box{dir: t.TempDir()}
+	b.Machine = Machine{ConfigPath: filepath.Join(b.dir, "config.yaml"), Host: host, Say: b, HTTP: &http.Client{Transport: chat},
+		Every: 5 * time.Millisecond, TestTTL: 10 * time.Second, Vault: cheap,
+		Passphrase: func(string) (string, error) { return joinPass, nil },
+		Confirm:    func(string) bool { return true },
+		Start:      func(_ context.Context, pass string) error { b.started = pass; return nil }}
+	return b
+}
+
+func (b *box) registry(t *testing.T) (*devicehub.Registry, *config.Config) {
+	t.Helper()
+	cfg, err := config.Load(b.ConfigPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := cheap(cfg.Vault.Dir)
+	if err := v.Unlock(joinPass); err != nil {
+		t.Fatal(err)
+	}
+	defer v.Lock()
+	r, err := devicehub.Load(v.Get)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if key, _ := v.Get(config.ZulipLinkKeyName); r.Active() && string(key) != newBotKey {
+		t.Error("the key of the bot is not in the vault")
+	}
+	return r, cfg
+}
+
+type reply struct {
+	Error, Handle, Digits string
+	Digest                []byte
+	Pairings              []json.RawMessage
+	Requests              []json.RawMessage
+}
+
+// scan is the phone: it pairs by the code, then approves what it is asked until ctx ends. It returns the digits it shows.
+func scan(ctx context.Context, t *testing.T, chat *chatfake.Server, code string) string {
+	app := &approverapp.App{HTTP: &http.Client{Transport: chat}}
+	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	spki, _ := x509.MarshalPKIXPublicKey(&k.PublicKey)
+	call := func(in map[string]any) reply {
+		b, _ := json.Marshal(in)
+		var r reply
+		json.Unmarshal(app.Call(b), &r)
+		if r.Error != "" {
+			t.Errorf("phone: %v: %s", in["method"], r.Error)
+		}
+		return r
+	}
+	send := func(h reply) {
+		sig, _ := ecdsa.SignASN1(rand.Reader, k, h.Digest)
+		call(map[string]any{"method": "send", "handle": h.Handle, "signature": sig})
+	}
+	h := call(map[string]any{"method": "pair", "code": code, "name": "Pixel", "sign": spki})
+	send(h)
+	for ctx.Err() == nil {
+		r := call(map[string]any{"method": "paired", "handle": h.Handle})
+		if r.Digits == "" {
+			time.Sleep(5 * time.Millisecond)
+			continue
+		}
+		for _, p := range r.Pairings {
+			go func() {
+				seen := map[string]bool{}
+				for ctx.Err() == nil {
+					for _, q := range call(map[string]any{"method": "read", "pairing": p}).Requests {
+						var id struct{ ID string }
+						json.Unmarshal(q, &id)
+						if !seen[id.ID] {
+							seen[id.ID] = true
+							send(call(map[string]any{"method": "answer", "pairing": p, "request": q, "answer": map[string]any{"action": "submit"}}))
+						}
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+			}()
+		}
+		return r.Digits
+	}
+	return ""
+}
+
+// run joins the machines and returns what each side ended with.
+func run(t *testing.T, chat *chatfake.Server, show func(Progress), boxes ...*box) (gather error, joins []error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	var conns []io.ReadWriter
+	joins = make([]error, len(boxes))
+	var wg sync.WaitGroup
+	for i, b := range boxes {
+		here, there := net.Pipe()
+		conns = append(conns, here)
+		wg.Go(func() { joins[i] = b.Join(ctx, there); there.Close() })
+	}
+	gather = Gather(joinSettings, conns, func(p Progress) {
+		if p.Code != "" {
+			go func() {
+				if d := scan(ctx, t, chat, p.Code); d != "" {
+					show(Progress{Host: "phone", Digits: d})
+				}
+			}()
+		}
+		show(p)
+	})
+	for _, c := range conns { // as the app does when Gather has returned
+		c.(net.Conn).Close()
+	}
+	wg.Wait()
+	return gather, joins
+}
+
+func TestSeveralMachinesAreSetUpWithOneCode(t *testing.T) {
+	chat := &chatfake.Server{}
+	boxes := []*box{newBox(t, "mac", chat), newBox(t, "server", chat), newBox(t, "build", chat)}
+	var mu sync.Mutex
+	digits, done := map[string]string{}, 0
+	err, joins := run(t, chat, func(p Progress) {
+		mu.Lock()
+		defer mu.Unlock()
+		if p.Digits != "" {
+			digits[p.Host] = p.Digits
+		}
+		if p.Done {
+			done++
+		}
+	}, boxes...)
+	if err != nil || errors.Join(joins...) != nil {
+		t.Fatalf("%v, %v", err, joins)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if done != 3 || digits["phone"] == "" || digits["phone"] != digits[""] {
+		t.Errorf("%d done, digits %v", done, digits)
+	}
+	seeds := map[string]bool{}
+	for _, b := range boxes {
+		r, cfg := b.registry(t)
+		if len(r.Devices) != 1 || r.Devices[0].Name != "Pixel" || b.started != joinPass || cfg.ZulipLinks == nil || cfg.ZulipLinks.Email != joinSettings.Email || cfg.Vault.IdleLock != 30*time.Minute {
+			t.Errorf("%s: %+v, started %v, %+v", b.Host, r.Devices, b.started != "", cfg.ZulipLinks)
+		}
+		seeds[string(r.Seed)] = true
+		raw, _ := os.ReadFile(b.ConfigPath)
+		if strings.Contains(string(raw), newBotKey) || strings.Contains(b.text(), newBotKey) || strings.Contains(b.text(), joinPass) {
+			t.Errorf("%s: a secret is in the configuration or on the screen", b.Host)
+		}
+	}
+	if len(seeds) != 3 {
+		t.Error("two machines share a signing key")
+	}
+}
+
+// Whatever stops setup, no machine is left with a device or a changed configuration.
+func TestASetupThatStopsChangesNoMachine(t *testing.T) {
+	for name, spoil := range map[string]func([]*box){
+		"other digits":       func(b []*box) { b[0].Confirm = func(string) bool { return false } },
+		"no passphrase":      func(b []*box) { b[1].Passphrase = func(string) (string, error) { return "", errors.New("closed") } },
+		"a short passphrase": func(b []*box) { b[1].Passphrase = func(string) (string, error) { return "short", nil } },
+	} {
+		t.Run(name, func(t *testing.T) {
+			chat := &chatfake.Server{}
+			boxes := []*box{newBox(t, "mac", chat), newBox(t, "server", chat)}
+			spoil(boxes)
+			err, joins := run(t, chat, func(Progress) {}, boxes...)
+			if err == nil || joins[0] == nil || joins[1] == nil {
+				t.Errorf("gather %v, machines %v", err, joins)
+			}
+			for _, b := range boxes {
+				if _, err := os.Stat(b.ConfigPath); err == nil || b.started != "" {
+					t.Errorf("%s was changed", b.Host)
+				}
+			}
+		})
+	}
+}
+
+func TestAnExistingMachineKeepsWhatItHas(t *testing.T) {
+	const old = "# mine\nlimits: {per_site: 3}\nvault: {idle_lock: 2h}\nzulip_links:\n  site: https://old.example.invalid\n  email: old@example.invalid\n  user_id: 1\n  api_key_file: zulip-links.key\n  answers: {channel: old}\n"
+	for _, agree := range []bool{true, false} {
+		chat := &chatfake.Server{}
+		b := newBox(t, "mac", chat)
+		os.WriteFile(b.ConfigPath, []byte(old), 0o600)
+		asked := ""
+		b.Confirm = func(q string) bool {
+			if strings.Contains(q, "old@") {
+				asked = q
+				return agree
+			}
+			return true
+		}
+		err, _ := run(t, chat, func(Progress) {}, b)
+		if asked == "" || (err == nil) != agree {
+			t.Fatalf("asked %q, %v", asked, err)
+		}
+		raw, _ := os.ReadFile(b.ConfigPath)
+		if !agree {
+			if string(raw) != old {
+				t.Errorf("changed without consent:\n%s", raw)
+			}
+			continue
+		}
+		_, cfg := b.registry(t)
+		if cfg.Limits.PerSite != 3 || cfg.Vault.IdleLock != 2*time.Hour || cfg.ZulipLinks.Email != joinSettings.Email || cfg.ZulipLinks.APIKeyFile != "" || cfg.ZulipLinks.Answers != nil || !strings.Contains(string(raw), "# mine") {
+			t.Errorf("%s", raw)
+		}
+		if kept, _ := os.ReadFile(b.ConfigPath + ".bak"); string(kept) != old {
+			t.Error("no copy of the old configuration")
+		}
+	}
+}

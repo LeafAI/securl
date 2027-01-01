@@ -1,0 +1,431 @@
+package setup
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/LeafAI/securl/internal/config"
+	"github.com/LeafAI/securl/internal/configedit"
+	"github.com/LeafAI/securl/internal/device"
+	"github.com/LeafAI/securl/internal/devicehub"
+	"github.com/LeafAI/securl/internal/vault"
+)
+
+// Every machine runs `securl setup join` in a terminal window, where its person types the passphrase of its vault. The desktop app talks to
+// all of them: here over a socket, and elsewhere over ssh. The key of the bot goes only through these connections.
+
+// message is one line between the app and a machine.
+type message struct {
+	Error    string        `json:"error,omitempty"`
+	Settings *Settings     `json:"settings,omitempty"` // app: the channel to use
+	Computer []byte        `json:"computer,omitempty"` // machine: its public key, when its vault is open
+	Host     string        `json:"host,omitempty"`
+	Lead     bool          `json:"lead,omitempty"` // app: show a code for these peers
+	Peers    []device.Peer `json:"peers,omitempty"`
+	Code     string        `json:"code,omitempty"`   // lead: its code; app to a peer: the code of the lead
+	Digits   string        `json:"digits,omitempty"` // lead: what both screens show
+	Grant    *device.Grant `json:"grant,omitempty"`  // lead: the person confirmed; app to a peer: that
+	Done     bool          `json:"done,omitempty"`   // machine: everything is in place and a test request was answered
+}
+
+const maxLine = 64 << 10
+
+// wire sends and receives messages. Receiving ends with ctx when the connection is closed by its owner.
+type wire struct {
+	mu sync.Mutex
+	w  io.Writer
+	r  *bufio.Scanner
+}
+
+func newWire(c io.ReadWriter) *wire {
+	r := bufio.NewScanner(c)
+	r.Buffer(make([]byte, 4096), maxLine)
+	return &wire{w: c, r: r}
+}
+
+func (c *wire) send(m message) error {
+	b, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, err = c.w.Write(append(b, '\n'))
+	return err
+}
+
+// tryToSay tells the other side why this one stops. The other side may have stopped reading, so it waits only a moment.
+func (c *wire) tryToSay(why string) {
+	said := make(chan struct{})
+	go func() { c.send(message{Error: why}); close(said) }()
+	select {
+	case <-said:
+	case <-time.After(partingWait):
+	}
+}
+
+// partingWait bounds the last words of a side that stops.
+const partingWait = 2 * time.Second
+
+func (c *wire) next() (message, error) {
+	var m message
+	if !c.r.Scan() {
+		if err := c.r.Err(); err != nil {
+			return m, fmt.Errorf("the connection broke: %w", err)
+		}
+		return m, errors.New("the other side closed the connection")
+	}
+	if json.Unmarshal(c.r.Bytes(), &m) != nil {
+		return m, errors.New("the other side does not speak securl's setup")
+	}
+	if m.Error != "" {
+		return m, errors.New(m.Error)
+	}
+	return m, nil
+}
+
+// Machine is what Join needs of the machine it runs on.
+type Machine struct {
+	ConfigPath string
+	Host       string
+	Say        io.Writer                                          // the terminal
+	Passphrase func(label string) (string, error)                 // without echo
+	Confirm    func(question string) bool                         // y or not
+	Start      func(ctx context.Context, passphrase string) error // starts the daemon anew and opens its vault
+	HTTP       *http.Client
+	Every      time.Duration
+	TestTTL    time.Duration
+	Vault      func(dir string) *vault.Vault // a test's cheaper one
+}
+
+// Join is a machine's side, in its terminal window.
+func (m Machine) Join(ctx context.Context, conn io.ReadWriter) error {
+	w := newWire(conn)
+	err := m.join(ctx, w)
+	if err != nil {
+		w.tryToSay(m.Host + ": " + err.Error())
+	}
+	return err
+}
+
+func (m Machine) say(format string, a ...any) { fmt.Fprintf(m.Say, format+"\n", a...) }
+
+func (m Machine) join(ctx context.Context, w *wire) error {
+	first, err := w.next()
+	if err != nil {
+		return err
+	}
+	if first.Settings == nil {
+		return errors.New("no settings came")
+	}
+	s := *first.Settings
+	if err := s.Validate(); err != nil {
+		return err
+	}
+	ed, err := m.configure(s)
+	if err != nil {
+		return err
+	}
+	cfg, err := config.Load(m.ConfigPath)
+	if err != nil {
+		return err
+	}
+	open := vault.New
+	if m.Vault != nil {
+		open = m.Vault
+	}
+	v := open(cfg.Vault.Dir)
+	defer v.Lock()
+	pass, err := m.unlock(v)
+	if err != nil {
+		return err
+	}
+	reg, err := devicehub.Load(v.GetCurrent)
+	if err != nil {
+		return err
+	}
+	if reg == nil {
+		reg = devicehub.New()
+	}
+	ch := s.channel()
+	if reg.Active() && (reg.Channel.Site != ch.Site || reg.Channel.Requests != ch.Requests) {
+		return errors.New("its registered devices use another channel: remove them first with `securl device remove`")
+	}
+	reg.Channel, reg.Mention = ch, s.UserID
+	c, err := device.NewComputer(reg.Seed)
+	if err != nil {
+		return err
+	}
+	if err := w.send(message{Computer: c.Public(), Host: m.Host}); err != nil {
+		return err
+	}
+	m.say("The vault is open. Waiting for the other machines and your phone...")
+
+	next, err := w.next()
+	if err != nil {
+		return err
+	}
+	var d device.Device
+	if next.Lead {
+		d, err = m.lead(ctx, w, c, reg, next.Peers)
+	} else {
+		d, err = m.follow(w, c, next)
+	}
+	if err != nil {
+		return err
+	}
+	// Everything is written only now: a setup that was given up changes nothing.
+	if err := v.Put(config.ZulipLinkKeyName, []byte(s.Key)); err != nil {
+		return err
+	}
+	if reg, _ = reg.Without(d.ID); reg.With(d).Save(v) != nil {
+		return errors.New("the device could not be saved in the vault")
+	}
+	if err := ed.Save(); err != nil {
+		return err
+	}
+	m.say("%q is registered. Starting securl...", d.Name)
+	if err := m.Start(ctx, pass); err != nil {
+		return fmt.Errorf("starting the daemon: %w", err)
+	}
+	m.say("Sent a test request to your phone: approve it there.")
+	asker := devicehub.Asker{Registry: reg.With(d), HTTP: m.HTTP, Every: m.Every}
+	if _, _, err := asker.Ask(ctx, device.Request{Host: m.Host, Title: "Test of " + m.Host, Mode: "test", Round: 1,
+		Detail: "securl is set up on this machine. Approving or rejecting this changes nothing."}, m.TestTTL); err != nil {
+		return fmt.Errorf("the test request was not answered (everything else is in place): %w", err)
+	}
+	m.say("Done. securl is ready on %s.", m.Host)
+	return w.send(message{Done: true})
+}
+
+func (s Settings) channel() device.Channel {
+	return device.Channel{Type: "zulip", Site: s.Site, Email: s.Email, Key: s.Key, Requests: s.Channel + "/securl requests", Answers: s.Channel + "/securl answers"}
+}
+
+// configure prepares the configuration without saving it. Another Zulip bot in it is replaced only when the person agrees.
+func (m Machine) configure(s Settings) (*configedit.Editor, error) {
+	ed, err := configedit.Open(m.ConfigPath)
+	if err != nil {
+		return nil, err
+	}
+	old, had, err := ed.Get("zulip_links.email")
+	if err != nil {
+		return nil, err
+	}
+	if had && old != s.Email {
+		if !m.Confirm(fmt.Sprintf("This machine already uses the Zulip bot %s. Use %s instead? The old configuration is kept as a copy. [y/N] ", old, s.Email)) {
+			return nil, errors.New("the person kept the present Zulip bot")
+		}
+		for _, k := range []string{"zulip_links.answers.channel", "zulip_links.answers.api_key_file"} {
+			if _, err := ed.Unset(k); err != nil {
+				return nil, err
+			}
+		}
+	}
+	// A key file goes before the vault, and the key is in the vault from now on.
+	if _, err := ed.Unset("zulip_links.api_key_file"); err != nil {
+		return nil, err
+	}
+	for _, kv := range [][2]string{{"zulip_links.site", s.Site}, {"zulip_links.email", s.Email}, {"zulip_links.user_id", fmt.Sprint(s.UserID)}} {
+		if err := ed.Set(kv[0], kv[1]); err != nil {
+			return nil, err
+		}
+	}
+	if _, ok, _ := ed.Get("vault.idle_lock"); !ok {
+		if err := ed.Set("vault.idle_lock", "30m"); err != nil {
+			return nil, err
+		}
+	}
+	return ed, ed.Validate()
+}
+
+const tries = 3
+
+// unlock opens the vault of this machine, or makes it.
+func (m Machine) unlock(v *vault.Vault) (string, error) {
+	if v.State() != vault.NotInitialized {
+		for range tries {
+			pass, err := m.Passphrase("Vault passphrase of " + m.Host)
+			if err != nil {
+				return "", err
+			}
+			if err = v.Unlock(pass); err == nil {
+				return pass, nil
+			}
+			if !errors.Is(err, vault.ErrWrongPassphrase) {
+				return "", err
+			}
+			m.say("That is not the passphrase.")
+		}
+		return "", vault.ErrWrongPassphrase
+	}
+	m.say("Choose a passphrase for the vault of %s: at least %d characters, for example a sentence. It cannot be recovered.", m.Host, vault.MinPassphraseRunes)
+	for range tries {
+		pass, err := m.Passphrase("New vault passphrase")
+		if err != nil {
+			return "", err
+		}
+		if err := vault.CheckPassphrase(pass); err != nil {
+			m.say("%v", err)
+			continue
+		}
+		again, err := m.Passphrase("Repeat it")
+		if err != nil {
+			return "", err
+		}
+		if again != pass {
+			m.say("The two differ.")
+			continue
+		}
+		return pass, v.Init(pass)
+	}
+	return "", errors.New("no passphrase was chosen")
+}
+
+func (m Machine) lead(ctx context.Context, w *wire, c *device.Computer, reg *devicehub.Registry, peers []device.Peer) (device.Device, error) {
+	p := devicehub.Pairing{Registry: reg, ForApp: reg.Channel, Host: m.Host, Peers: peers, HTTP: m.HTTP, Every: m.Every,
+		Show: func(o device.Offer) error {
+			m.say("Scan the code in the desktop app with your phone.")
+			return w.send(message{Code: o.Code()})
+		},
+		Trouble: func(err error) { m.say("%v; trying again", err) }}
+	o, j, err := p.Run(ctx)
+	if err != nil {
+		return device.Device{}, err
+	}
+	if err := w.send(message{Digits: j.Digits}); err != nil {
+		return device.Device{}, err
+	}
+	m.say("\n%q answered. It must show these digits:\n\n    %s %s\n", j.Device.Name, j.Digits[:3], j.Digits[3:])
+	if !m.Confirm("Does it show exactly these? [y/N] ") {
+		return device.Device{}, errors.New("the digits were not confirmed, so nothing was set up. If they differed, somebody else used the code: start again with a new bot")
+	}
+	g, err := c.Grant(o, j.Device)
+	if err != nil {
+		return device.Device{}, err
+	}
+	return j.Device, w.send(message{Grant: &g})
+}
+
+func (m Machine) follow(w *wire, c *device.Computer, next message) (device.Device, error) {
+	o, err := device.ParseOffer(next.Code, time.Now())
+	if err != nil {
+		return device.Device{}, err
+	}
+	m.say("The phone is paired from the window of %q.", o.Host)
+	got, err := w.next()
+	if err != nil {
+		return device.Device{}, err
+	}
+	if got.Grant == nil {
+		return device.Device{}, errors.New("no device was granted")
+	}
+	return c.Accept(o, *got.Grant, time.Now())
+}
+
+// Progress is what the app shows while the machines join.
+type Progress struct {
+	Host   string // a machine whose vault is open, or that is done
+	Ready  bool
+	Done   bool
+	Code   string // to show as a QR code
+	Digits string
+}
+
+// Gather is the app's side: it brings the machines together under one code. The first connection is of this computer, whose window asks
+// the person to compare the digits. The caller closes the connections, which also ends a Gather that waits.
+func Gather(s Settings, conns []io.ReadWriter, show func(Progress)) error {
+	if len(conns) == 0 || len(conns) > device.MaxPeers+1 {
+		return fmt.Errorf("choose between 1 and %d machines", device.MaxPeers+1)
+	}
+	wires := make([]*wire, len(conns))
+	hosts := make([]device.Peer, len(conns))
+	var mu sync.Mutex
+	tell := func(p Progress) { mu.Lock(); defer mu.Unlock(); show(p) }
+	abort := func(err error) error {
+		var wg sync.WaitGroup
+		for _, w := range wires {
+			wg.Go(func() { w.tryToSay("setup was stopped: " + err.Error()) })
+		}
+		wg.Wait()
+		return err
+	}
+	each := func(fn func(i int, w *wire) error) error {
+		errs := make(chan error, len(wires))
+		for i, w := range wires {
+			go func() { errs <- fn(i, w) }()
+		}
+		for range wires {
+			if err := <-errs; err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for i, c := range conns {
+		wires[i] = newWire(c)
+	}
+	if err := each(func(i int, w *wire) error {
+		if err := w.send(message{Settings: &s}); err != nil {
+			return err
+		}
+		m, err := w.next()
+		if err != nil {
+			return err
+		}
+		if len(m.Computer) == 0 {
+			return errors.New("a machine did not say who it is")
+		}
+		hosts[i] = device.Peer{Computer: m.Computer, Host: m.Host}
+		tell(Progress{Host: m.Host, Ready: true})
+		return nil
+	}); err != nil {
+		return abort(err)
+	}
+	lead := wires[0]
+	if err := lead.send(message{Lead: true, Peers: hosts[1:]}); err != nil {
+		return abort(err)
+	}
+	code, err := lead.next()
+	if err != nil {
+		return abort(err)
+	}
+	tell(Progress{Code: code.Code})
+	for _, w := range wires[1:] {
+		if err := w.send(message{Code: code.Code}); err != nil {
+			return abort(err)
+		}
+	}
+	digits, err := lead.next()
+	if err != nil {
+		return abort(err)
+	}
+	tell(Progress{Digits: digits.Digits})
+	grant, err := lead.next()
+	if err != nil {
+		return abort(err)
+	}
+	for _, w := range wires[1:] {
+		if err := w.send(message{Grant: grant.Grant}); err != nil {
+			return abort(err)
+		}
+	}
+	return each(func(i int, w *wire) error {
+		m, err := w.next()
+		if err != nil {
+			return err
+		}
+		if !m.Done {
+			return fmt.Errorf("%s did not finish", hosts[i].Host)
+		}
+		tell(Progress{Host: hosts[i].Host, Done: true})
+		return nil
+	})
+}
